@@ -163,7 +163,8 @@ details.help p{margin:8px 0 0}
 .ln:last-child{border-bottom:0}
 .ups{border:1px solid var(--line);background:var(--panel);border-radius:99px;padding:3px 9px;font-size:12px;font-weight:600;color:var(--faint);cursor:pointer;white-space:nowrap}
 .ups.on{background:var(--warn-soft);border-color:var(--warn);color:var(--warn)}
-.emb-grid{display:flex;flex-wrap:wrap;gap:8px}.emb-b{display:flex;flex-direction:column;align-items:flex-start;gap:1px;min-width:118px;padding:9px 34px 9px 12px;border-radius:12px;border:1px solid var(--line);background:var(--panel2);color:var(--ink);cursor:pointer;position:relative;text-align:left;font:inherit}.emb-b b{font-size:13.5px}.emb-b span{font-size:12.5px;color:var(--accent);font-weight:700}.emb-b.on{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent) inset}.emb-b i{position:absolute;top:6px;right:8px;font-style:normal;font-weight:800;font-size:12px}.sc-emb{margin-top:4px}.stk-calc{display:grid;gap:8px;padding:10px 12px;border-radius:10px;background:var(--panel2);border:1px solid var(--line)}.emb-cell{display:inline-flex;gap:4px;flex-wrap:wrap;align-items:center;justify-content:flex-end}
+.emb-grid{display:flex;flex-wrap:wrap;gap:8px}.emb-b{display:flex;flex-direction:column;align-items:flex-start;gap:1px;min-width:118px;padding:9px 34px 9px 12px;border-radius:12px;border:1px solid var(--line);background:var(--panel2);color:var(--ink);cursor:pointer;position:relative;text-align:left;font:inherit}.emb-b b{font-size:13.5px}.emb-b span{font-size:12.5px;color:var(--accent);font-weight:700}.emb-b.on{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent) inset}.emb-b i{position:absolute;top:6px;right:8px;font-style:normal;font-weight:800;font-size:12px}.sc-emb{margin-top:4px}.gr section{padding:10px 0;border-bottom:1px solid var(--line)}.gr section:last-child{border:0}.gr h3{font-size:14px;margin:0 0 8px}.gr-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:6px 0;font-size:14px}.gr-row input,.gr-row select{padding:6px 8px;border-radius:8px;border:1px solid var(--line);background:var(--panel2);color:var(--ink);font:inherit}
+.stk-calc{display:grid;gap:8px;padding:10px 12px;border-radius:10px;background:var(--panel2);border:1px solid var(--line)}.emb-cell{display:inline-flex;gap:4px;flex-wrap:wrap;align-items:center;justify-content:flex-end}
 .upsTag{display:inline-block;background:var(--warn-soft);color:var(--warn);padding:0 6px;font-size:11px;border-radius:6px;font-weight:600;margin-right:4px}
 .mini-sel{padding:5px 6px;border-radius:8px;border:1px solid var(--line);background:var(--panel);font-size:12.5px;max-width:150px}
 .mini-num{width:92px;padding:6px 8px;border-radius:8px;border:1px solid var(--line);background:var(--panel2);text-align:right}
@@ -441,7 +442,7 @@ const round2=n=>Math.round((Number(n)||0)*100)/100;
 
 /* ============ modèle de données (identique au script Google) ============ */
 const SCHEMA={
-  clients:['id','nom','type','contact','telephone','email','prix_prep','prix_upsell','prix_retour','prix_palette','prix_bac','emballage','consignes','portail','notes','actif','created','updated'],
+  clients:['id','nom','type','contact','telephone','email','prix_prep','prix_upsell','prix_retour','prix_palette','prix_bac','grille','emballage','consignes','portail','notes','actif','created','updated'],
   produits:['id','client_id','sku','nom','emplacement','prix','cout','seuil','delai','couverture','fefo','actif','created','updated'],
   commandes:['id','numero','date','client_id','destinataire','lignes','ups','emb','statut','date_exp','transporteur','suivi','montant','paiement','montant_paye','date_paiement','photos','notes','created','updated'],
   retours:['id','dossier','date','client_id','commande_id','produit_id','qte','motif','etat','decision','notes','created','updated'],
@@ -498,12 +499,13 @@ function normRow(sheet,r){
   if(sheet==='retours'){o.qte=Number(o.qte)||0;o.decision=DECI[o.decision]?o.decision:'attente';o.etat=ETATS[o.etat]?o.etat:'a_verifier'}
   if(sheet==='stockage'){o.qte=Number(o.qte)||0;o.type=STK_T[o.type]?o.type:'palette'}
   if(sheet==='mouvements'){o.qte=Number(o.qte)||0;o.lot=String(o.lot||'');o.dlc=o.dlc?String(o.dlc).slice(0,10):''}
+  if(sheet==='clients'){let g=o.grille;if(typeof g==='string'){try{g=g?JSON.parse(g):null}catch(e){g=null}}o.grille=g&&typeof g==='object'&&Array.isArray(g.prep)?g:null}
   if(sheet==='clients'){let c=o.consignes;if(typeof c==='string'){try{c=c?JSON.parse(c):null}catch(e){c=null}}c=c&&typeof c==='object'?c:{};o.consignes={etapes:Array.isArray(c.etapes)?c.etapes.filter(x=>x&&x.txt):[],attention:String(c.attention||''),photo:String(c.photo||''),maj:String(c.maj||'')}}
   if(sheet==='produits')o.fefo=o.fefo===true||['true','1','oui'].includes(String(o.fefo).toLowerCase());
   return o;
 }
 function normDB(d){const o=emptyDB();Object.keys(SCHEMA).forEach(k=>o[k]=((d&&d[k])||[]).filter(r=>r&&r.id!==''&&r.id!=null).map(r=>normRow(k,r)));return o}
-function serRow(sheet,r){const o={};SCHEMA[sheet].forEach(k=>{let v=r[k];if(k==='lignes'||k==='tarifs')v=JSON.stringify(v||[]);if(k==='photos'||k==='emb')v=Array.isArray(v)&&v.length?JSON.stringify(v):'';if(k==='consignes')v=v&&((v.etapes||[]).length||v.attention||v.photo)?JSON.stringify(v):'';if(v===undefined||v===null)v='';o[k]=v});return o}
+function serRow(sheet,r){const o={};SCHEMA[sheet].forEach(k=>{let v=r[k];if(k==='lignes'||k==='tarifs')v=JSON.stringify(v||[]);if(k==='photos'||k==='emb')v=Array.isArray(v)&&v.length?JSON.stringify(v):'';if(k==='grille')v=v&&typeof v==='object'?JSON.stringify(v):'';if(k==='consignes')v=v&&((v.etapes||[]).length||v.attention||v.photo)?JSON.stringify(v):'';if(v===undefined||v===null)v='';o[k]=v});return o}
 
 /* ============ persistance & synchro Google Sheets ============ */
 function persist(){LS.set('cs_db',DB);LS.set('cs_queue',Q);invalidate()}
@@ -516,11 +518,11 @@ async function api(body){
 }
 function stamp(row){row.updated=nowISO();if(!row.created)row.created=row.updated}
 function put(sheet,row){stamp(row);const a=DB[sheet];const i=a.findIndex(x=>x.id===row.id);if(i>=0)a[i]=row;else a.push(row);if(CFG.url)Q.push({action:'upsert',sheet,row:serRow(sheet,row)})}
-function save(sheet,row){const o=DB[sheet].find(x=>x.id===row.id);const msg=describe(sheet,o?{...o}:null,row);put(sheet,row);logEntry(sheet,row.id,msg);persist();render();flush()}
+function save(sheet,row){const o=DB[sheet].find(x=>x.id===row.id);const msg=describe(sheet,o?{...o}:null,row);put(sheet,row);logEntry(sheet,row.id,msg);persist();render();flush();if(sheet==='commandes'&&grilleOf(client(row.client_id)))setTimeout(()=>{if(stkAuto())render()},0)}
 function saveMany(items,label){const msgs=items.length<=20?items.map(([s,r])=>{const o=DB[s].find(x=>x.id===r.id);return[s,r.id,describe(s,o?{...o}:null,r)]}):null;
   items.forEach(([s,r])=>put(s,r));
   if(msgs)msgs.forEach(([s,id,m])=>logEntry(s,id,m));else if(items.length)logEntry(items[0][0],'',label||`${items.length} modifications (${[...new Set(items.map(i=>i[0]))].join(', ')})`);
-  persist();render();flush()}
+  persist();render();flush();if(items.some(([s])=>s==='commandes'))setTimeout(()=>{if(stkAuto())render()},0)}
 function removeRow(sheet,id){const o=DB[sheet].find(x=>x.id===id);if(o&&sheet!=='journal')logEntry(sheet,id,`Supprimé : ${o.numero||o.nom||o.libelle||o.ref||pname(o.produit_id)||id}`);DB[sheet]=DB[sheet].filter(x=>x.id!==id);if(CFG.url)Q.push({action:'delete',sheet,id});persist();render();flush()}
 let flushing=false;
 async function flush(){
@@ -568,12 +570,12 @@ const cname=id=>id===OWN?OWN_LABEL:id===EMB?EMB_LABEL:(client(id)?.nom||'—');
 const pname=id=>prod(id)?.nom||'Produit supprimé';
 const stockOf=id=>calc().stock[id]||0;
 const qtyOf=o=>o.lignes.reduce((a,l)=>a+l.q,0);
-const due=o=>o.statut==='annulee'||o.paiement==='paye'?0:Math.max(0,round2(o.montant-(o.paiement==='partiel'?o.montant_paye:0)));
+const due=o=>{if(o.statut==='annulee'||o.paiement==='paye')return 0;const v=round2(o.montant-(o.paiement==='partiel'?o.montant_paye:0));return o.montant<0?v:Math.max(0,v)};
 const isLogi=c=>!!c&&c.type===CTYPES[0];
 function defPrices(){const r=DB.parametres.find(x=>x.id==='prix');let g=null;try{g=r&&r.valeur?JSON.parse(r.valeur):null}catch(e){}return Object.assign({},DEF_PRICES,g||{})}
 function prices(c){const d=defPrices(),v=k=>c&&c['prix_'+k]!==''&&c['prix_'+k]!=null?Number(c['prix_'+k]):d[k];return{prep:v('prep'),upsell:v('upsell'),retour:v('retour'),palette:v('palette'),bac:v('bac')}}
 /* Montant d'une commande : préparation (clients logistique) + emballages facturés + produits vendus (stock propre) ; les upsells restent comptés sur les anciennes commandes */
-function orderFee(c,lignes,ups,emb){const pr=prices(c);let m=0;if(isLogi(c)){if(lignes.length||ups)m+=pr.prep;m+=(Number(ups)||0)*pr.upsell}m+=embTot(emb);
+function orderFee(c,lignes,ups,emb){const pr=prices(c);let m=0;if(grilleOf(c))m+=prepFee(c,lignes.reduce((a,l)=>a+l.q,0));else if(isLogi(c)){if(lignes.length||ups)m+=pr.prep;m+=(Number(ups)||0)*pr.upsell}m+=embTot(emb);
   lignes.forEach(l=>{const p=prod(l.p);if(p&&(!c||p.client_id!==c.id))m+=l.q*(Number(p.prix)||0)});return round2(m)}
 const expDate=o=>o.date_exp||(['expediee','livree'].includes(o.statut)?o.date:'');
 function recalcPlan(cid,inclPaid){const ign=LS.get('cs_recalcIgnore',{});return DB.commandes.filter(o=>o.statut!=='annulee'&&(!cid||o.client_id===cid)&&(inclPaid||o.paiement!=='paye')&&(o.lignes.length||o.ups||(o.emb||[]).length)&&client(o.client_id)).map(o=>({o,n:orderFee(client(o.client_id),o.lignes,o.ups,o.emb)})).filter(x=>Math.abs(x.n-(Number(x.o.montant)||0))>0.004&&ign[x.o.id]!==x.o.montant)}
@@ -592,10 +594,10 @@ function checkForm(){const D=dataCheck(),sum=a=>eur(a.reduce((s,x)=>s+(Number(x.
     ${row(!D.badDate.length,D.badDate.length?`${D.badDate.length} commande(s) avec une date illisible`:'Dates des commandes : OK',D.badDate.length?h(D.badDate.slice(0,8).map(o=>o.numero+' ('+(o.date||'vide')+')').join(', '))+' — vérifie la colonne date dans la Sheet':'')}
   </div><p class="muted small" style="margin-bottom:0">Les montants se calculent à la création de la commande. Si tu changes les prix ou le type d’un client après coup, les anciennes commandes gardent l’ancien montant : c’est ici qu’on les remet à jour. Un montant modifié volontairement à la main sera aussi signalé.</p>`;
   modal('Vérifier les calculs',body,{foot:`${D.unpaid.length?'<button type="button" class="btn ghost left" data-act="recalcIgnore">Ignorer ces écarts</button>':''}<button type="button" class="btn" data-act="close">Fermer</button>`})}
-function feeDetail(c,lignes,ups,emb){const pr=prices(c),p=[];if((emb||[]).length)p.push(`emballage ${eur(embTot(emb))}`);if(isLogi(c)){if(lignes.length||ups)p.push(`préparation ${eur(pr.prep)}`);if(ups)p.push(`${ups} upsell × ${eur(pr.upsell)}`)}
+function feeDetail(c,lignes,ups,emb){const pr=prices(c),p=[];if(grilleOf(c)){const n=lignes.reduce((a,l)=>a+l.q,0);if(n)p.push(`préparation ${n} article(s) ${eur(prepFee(c,n))}`);if((emb||[]).length)p.push(`emballage ${eur(embTot(emb))}`);return p.join(' + ')}if((emb||[]).length)p.push(`emballage ${eur(embTot(emb))}`);if(isLogi(c)){if(lignes.length||ups)p.push(`préparation ${eur(pr.prep)}`);if(ups)p.push(`${ups} upsell × ${eur(pr.upsell)}`)}
   const v=lignes.reduce((s,l)=>{const q=prod(l.p);return s+(q&&(!c||q.client_id!==c.id)?l.q*(Number(q.prix)||0):0)},0);if(v)p.push(`produits ${eur(v)}`);return p.join(' + ')||'—'}
 function dueItems(cid){const os=DB.commandes.filter(o=>o.statut!=='annulee'&&(!cid||o.client_id===cid)&&due(o)>0).map(o=>({k:'commandes',o,lib:o.numero,det:lignesTxt(o,2)}));
-  const fs=DB.frais.filter(x=>(!cid||x.client_id===cid)&&due(x)>0).map(x=>({k:'frais',o:x,lib:x.libelle,det:x.notes||''}));return os.concat(fs)}
+  const fs=DB.frais.filter(x=>(!cid||x.client_id===cid)&&due(x)!==0).map(x=>({k:'frais',o:x,lib:x.libelle,det:x.notes||''}));return os.concat(fs)}
 const PROV_T={traitement:['Traitement','📦'],transport:['Transport','🚚']};
 const provBal=(cid,t)=>round2(DB.provisions.filter(x=>x.client_id===cid&&(!t||x.type===t)).reduce((s,x)=>s+(x.sens==='versement'?1:-1)*(Number(x.montant)||0),0));
 const hasProv=cid=>DB.provisions.some(x=>x.client_id===cid);
@@ -713,7 +715,12 @@ function stkRow(cid,m){const B=stkBillData(cid,m),id=stkFeeId(cid,m),cur=DB.frai
   if(cur&&cur.paiement==='paye'&&B.tot>cur.montant+0.004)row.paiement='partiel';
   if(cur&&cur.montant===row.montant&&cur.libelle===row.libelle&&cur.notes===row.notes&&cur.date===row.date&&cur.paiement===row.paiement)return null;return{row}}
 /* Ajoute / met à jour tout seul la ligne de stockage de chaque mois sur la note du client */
-function stkAuto(){if(!DB.stockage.length)return 0;const now=todayStr().slice(0,7);let n=0;
+function stkAuto(){const now=todayStr().slice(0,7);let n=0;let lim=now;for(let k=0;k<12;k++)lim=prevMonth(lim);
+  DB.clients.filter(c=>grilleOf(c)).forEach(c=>{let m=DB.commandes.filter(o=>o.client_id===c.id).map(o=>o.date.slice(0,7)).concat((grilleOf(c).forfaits||[]).map(f=>f.depuis||now)).sort()[0]||now;if(m<lim)m=lim;let gd=0;
+    while(m<=now&&gd++<24){grilleRows(c.id,m).forEach(r=>{const cur=DB.frais.find(x=>x.id===r.id);if(!r.ok){if(cur&&cur.paiement!=='paye'){DB.frais=DB.frais.filter(x=>x.id!==r.id);if(CFG.url)Q.push({action:'delete',sheet:'frais',id:r.id});n++}return}
+      const row=Object.assign(cur?{...cur}:{id:r.id,paiement:'non',montant_paye:0,date_paiement:''},{date:r.date,client_id:c.id,libelle:r.libelle,qte:1,pu:r.montant,montant:r.montant,auto:r.auto,notes:r.notes});
+      if(!cur||cur.montant!==row.montant||cur.libelle!==row.libelle||cur.date!==row.date){put('frais',row);n++}});m=nextMonth(m)}});
+  if(!DB.stockage.length){if(n){persist();flush()}return n}
   const cids=[...new Set(DB.stockage.map(x=>x.client_id))];
   cids.forEach(cid=>{if(!client(cid))return;let m=DB.stockage.filter(x=>x.client_id===cid).map(x=>x.date.slice(0,7)).sort()[0];let guard=0;
     let lim=now;for(let k=0;k<12;k++)lim=prevMonth(lim);if(m<lim)m=lim;
@@ -733,6 +740,95 @@ function stkCard(c){const t=todayStr(),m=t.slice(0,7),pm=prevMonth(m),pr=prices(
     ${B.tot||BP.tot?`<div class="stk-calc">${[[m,B],[pm,BP]].filter(([,x])=>x.tot).map(([mm,x])=>`<div><b>${monthLabel(mm)}${mm===m?' (en cours, au '+fd(t)+')':''} : ${eur(x.tot)}</b> <span class="muted small">· ajouté automatiquement à la note du mois</span><div class="small muted">${h(x.note)}</div></div>`).join('')}</div>`:''}
     ${L.length?`<details><summary class="small muted" style="cursor:pointer">Historique des entrées / sorties (${L.length})</summary><div class="tbl" style="margin-top:6px"><table><tbody>${L.slice(0,30).map(x=>`<tr><td class="nowrap">${fd(x.date)}</td><td>${STK_T[x.type]?.[2]||''} ${h(STK_T[x.type]?.[0]||x.type)}</td><td class="r"><b class="${x.qte>0?'pos':'neg'}">${x.qte>0?'+':''}${x.qte}</b></td><td class="small muted">${h(x.note||'')}</td><td class="r"><button class="x" data-act="stkDel" data-id="${x.id}" title="Supprimer">×</button></td></tr>`).join('')}</tbody></table></div></details>`:`<p class="muted small" style="margin:0">Clique sur + quand une palette ou un bac de ce client entre en stock, − quand il sort. La facture du mois se calcule toute seule.</p>`}</div></div>`}
 function stkSetForm(cid,t){const cur=stkAt(cid,t,todayStr());const v=prompt(`${STK_T[t][1]} stocké(e)s pour ${cname(cid)} aujourd’hui :`,String(cur));if(v===null)return;const n=parseInt(v);if(isNaN(n)||n<0){toast('Nombre invalide');return}if(n!==cur)stkMove(cid,t,n-cur,'Correction')}
+
+/* ============ Grille tarifaire par client ============ */
+const GR_STD=()=>({prep:[{a:1,prix:1.30}],sup:0.30,remises:[],reception:{gratuites:0,carton:0},retour:{mode:'retour',prix:1.50},services:[{id:uid('sv'),nom:'Kitting simple (2 à 3 articles)',prix:0.40,unite:'kit'}],tranches:[],forfaits:[],port:'Expédition au tarif transporteur négocié, sans marge'});
+function grilleOf(c){const g=c&&c.grille;return g&&typeof g==='object'&&Array.isArray(g.prep)?g:null}
+function prepFee(c,n){const g=grilleOf(c);if(!g||!n)return 0;const T=g.prep.filter(t=>t.a>0).sort((a,b)=>a.a-b.a);if(!T.length)return 0;const t=T.find(t=>n<=t.a);if(t)return round2(t.prix);const l=T[T.length-1];return round2(l.prix+(n-l.a)*(Number(g.sup)||0))}
+function retFee(c,units){const g=grilleOf(c);if(g&&g.retour){const p=Number(g.retour.prix)||0;return round2(g.retour.mode==='unite'?p*Math.max(1,units||1):p)}return prices(c).retour}
+const retFeeTxt=c=>{const g=grilleOf(c);return g&&g.retour?(g.retour.mode==='unite'?`${eur(g.retour.prix)} par article retourné`:`${eur(g.retour.prix)} par retour`):`${eur(prices(c).retour)} par retour`};
+function trancheFee(t,q){const P=(t.paliers||[]).filter(p=>p.max>0).sort((a,b)=>a.max-b.max);if(!P.length)return 0;return round2((P.find(p=>q<=p.max)||P[P.length-1]).prix)}
+/* Lignes mensuelles automatiques : remise volume et forfaits */
+function grilleRows(cid,m){const c=client(cid),g=grilleOf(c),out=[];if(!g)return out;const cur=m===todayStr().slice(0,7),d=[monthEnd(m),todayStr()].sort()[0];
+  const R=(g.remises||[]).filter(r=>r.min>0&&r.rem>0).sort((a,b)=>b.min-a.min);
+  if(R.length){const n=DB.commandes.filter(o=>o.client_id===cid&&o.statut!=='annulee'&&o.date.startsWith(m)).length,r=R.find(r=>n>r.min);
+    out.push({id:`rem_${cid}_${m}`,ok:!!r,date:d,libelle:r?`Remise volume ${monthLabel(m)}${cur?' (en cours)':''} — ${num(n)} commandes × −${eur(r.rem)}`:'',montant:r?round2(-n*r.rem):0,auto:'remise',notes:r?`Plus de ${num(r.min)} commandes dans le mois : −${eur(r.rem)} sur chaque commande`:''})}
+  (g.forfaits||[]).forEach(f=>{const on=f.prix>0&&(!f.depuis||f.depuis<=m);out.push({id:`ff_${cid}_${f.id}_${m}`,ok:on,date:d,libelle:on?`${f.nom} — ${monthLabel(m)}`:'',montant:on?round2(f.prix):0,auto:'forfait',notes:'Forfait mensuel'})});
+  return out}
+function grilleSummary(c){const g=grilleOf(c);if(!g)return '';const P=g.prep.filter(t=>t.a>0).sort((a,b)=>a.a-b.a);const L=[];
+  let prev=0;P.forEach(t=>{L.push([`Commande de ${prev+1===t.a?t.a:`${prev+1} à ${t.a}`} article(s)`,eur(t.prix)+' / commande']);prev=t.a});
+  if(P.length&&Number(g.sup))L.push([`Au-delà de ${P[P.length-1].a} articles`,`+ ${eur(g.sup)} / article`]);
+  (g.remises||[]).filter(r=>r.min>0).sort((a,b)=>a.min-b.min).forEach(r=>L.push([`Remise volume : plus de ${num(r.min)} commandes / mois`,`−${eur(r.rem)} sur toutes les commandes`]));
+  const pr=prices(c);L.push(['Stockage palette',`${eur(pr.palette)} / mois, ${stkCfg().mode==='prorata'?'au prorata':'mois commencé'}`]);if(DB.stockage.some(x=>x.client_id===c.id&&x.type==='bac'))L.push(['Stockage bac',`${eur(pr.bac)} / mois`]);
+  if(g.reception&&(g.reception.gratuites||g.reception.carton))L.push(['Réception',`${g.reception.gratuites?`${g.reception.gratuites} première(s) livraison(s) offerte(s), puis `:''}${eur(g.reception.carton||0)} / carton`]);
+  L.push(['Retours',retFeeTxt(c)]);
+  (g.services||[]).forEach(s=>L.push([s.nom,`${eur(s.prix)} / ${s.unite||'unité'}`]));
+  (g.tranches||[]).forEach(t=>L.push([t.nom,(t.paliers||[]).filter(p=>p.max>0).sort((a,b)=>a.max-b.max).map(p=>`≤ ${num(p.max)} : ${eur(p.prix)}`).join(' · ')]));
+  (g.forfaits||[]).forEach(f=>L.push([f.nom,`${eur(f.prix)} / mois`]));
+  if(g.port)L.push(['Frais de port',g.port]);
+  return L}
+function grilleCard(c){const g=grilleOf(c);
+  return `<div class="card"><div class="card-h"><h2>💶 Tarifs</h2><span class="muted small">${g?'grille personnalisée':'prix simples par défaut'}</span><div class="sp">${g&&((g.services||[]).length||(g.tranches||[]).length)?`<button class="btn sm primary" data-act="prestaAdd" data-id="${c.id}">+ Prestation</button>`:''}<button class="btn sm" data-act="grilleEdit" data-id="${c.id}">${g?'Modifier la grille':'Créer une grille tarifaire'}</button></div></div>
+    ${g?`<div class="tbl"><table><tbody>${grilleSummary(c).map(([a,b])=>`<tr><td>${h(a)}</td><td class="r"><b>${h(b)}</b></td></tr>`).join('')}</tbody></table></div>`:`<div class="card-b"><p class="muted small" style="margin:0">Préparation ${eur(prices(c).prep)} · retour ${eur(prices(c).retour)} · palette ${eur(prices(c).palette)}/mois. Crée une grille pour des paliers par nombre d’articles, des remises volume, des réceptions, des prestations (FNSKU, expédition B2B…) ou des forfaits mensuels.</p></div>`}</div>`}
+/* Éditeur de grille */
+function grilleForm(cid){const c=client(cid);let G=JSON.parse(JSON.stringify(grilleOf(c)||GR_STD()));let pal=c.prix_palette,bac=c.prix_bac;
+  const P=defPrices();
+  const num_=(path,v,ph,w)=>`<input type="number" step="0.01" min="0" inputmode="decimal" data-g="${path}" value="${v??''}" placeholder="${ph||''}" style="width:${w||90}px">`;
+  const txt_=(path,v,ph,w)=>`<input data-g="${path}" value="${h(v??'')}" placeholder="${ph||''}" style="width:${w||200}px">`;
+  const del=path=>`<button type="button" class="x" data-gdel="${path}" title="Retirer">×</button>`;
+  const body=()=>{let prev=0;return `<div class="gr">
+    <section><h3>📦 Préparation par commande <span class="muted small">(nombre d’articles de la commande)</span></h3>
+      ${G.prep.map((t,i)=>{const from=prev+1;prev=Number(t.a)||prev;return `<div class="gr-row">De ${from} à ${num_(`prep.${i}.a`,t.a,'',64)} article(s) → ${num_(`prep.${i}.prix`,t.prix,'1,20')} € ${G.prep.length>1?del(`prep.${i}`):''}</div>`}).join('')}
+      <div class="gr-row"><button type="button" class="link" data-gadd="prep">+ Ajouter un palier</button></div>
+      <div class="gr-row">Au-delà du dernier palier : + ${num_('sup',G.sup,'0,30')} € par article supplémentaire</div></section>
+    <section><h3>📉 Remise volume <span class="muted small">(s’applique à toutes les commandes du mois)</span></h3>
+      ${(G.remises||[]).map((r,i)=>`<div class="gr-row">Plus de ${num_(`remises.${i}.min`,r.min,'2000',80)} commandes dans le mois → −${num_(`remises.${i}.rem`,r.rem,'0,10',70)} € par commande ${del(`remises.${i}`)}</div>`).join('')}
+      <div class="gr-row"><button type="button" class="link" data-gadd="remises">+ Ajouter une remise</button></div></section>
+    <section><h3>🧱 Stockage</h3><div class="gr-row">Palette ${`<input type="number" step="0.01" min="0" id="gPal" value="${pal??''}" placeholder="${P.palette}" style="width:90px">`} € / mois · Bac <input type="number" step="0.01" min="0" id="gBac" value="${bac??''}" placeholder="${P.bac}" style="width:80px"> € / mois <span class="muted small">(${STK_MODES[stkCfg().mode].toLowerCase()})</span></div></section>
+    <section><h3>📥 Réception</h3><div class="gr-row">${num_('reception.gratuites',G.reception.gratuites,'0',60)} première(s) livraison(s) offerte(s), puis ${num_('reception.carton',G.reception.carton,'0,50',80)} € par carton</div></section>
+    <section><h3>↩️ Retours</h3><div class="gr-row"><select data-g="retour.mode">${opt('retour','Prix par retour',G.retour.mode)}${opt('unite','Prix par article retourné',G.retour.mode)}</select> ${num_('retour.prix',G.retour.prix,'1,00')} €</div></section>
+    <section><h3>🧾 Prestations à l’unité <span class="muted small">(bouton « + Prestation » sur la fiche client)</span></h3>
+      ${(G.services||[]).map((s,i)=>`<div class="gr-row">${txt_(`services.${i}.nom`,s.nom,'Étiquetage FNSKU')} ${num_(`services.${i}.prix`,s.prix,'0,15',80)} € par ${txt_(`services.${i}.unite`,s.unite,'unité',90)} ${del(`services.${i}`)}</div>`).join('')}
+      <div class="gr-row"><button type="button" class="link" data-gadd="services">+ Ajouter une prestation</button></div></section>
+    <section><h3>🚚 Forfaits par tranche <span class="muted small">(ex. expédition B2B selon le nombre d’unités)</span></h3>
+      ${(G.tranches||[]).map((t,i)=>`<div class="gr-row" style="flex-wrap:wrap">${txt_(`tranches.${i}.nom`,t.nom,'Expédition B2B')} ${del(`tranches.${i}`)}</div>${(t.paliers||[]).map((p,j)=>`<div class="gr-row" style="padding-left:18px">jusqu’à ${num_(`tranches.${i}.paliers.${j}.max`,p.max,'1000',80)} unités → ${num_(`tranches.${i}.paliers.${j}.prix`,p.prix,'45',80)} € ${del(`tranches.${i}.paliers.${j}`)}</div>`).join('')}<div class="gr-row" style="padding-left:18px"><button type="button" class="link" data-gadd="tranches.${i}.paliers">+ tranche</button></div>`).join('')}
+      <div class="gr-row"><button type="button" class="link" data-gadd="tranches">+ Ajouter un forfait par tranche</button></div></section>
+    <section><h3>🗓️ Forfaits mensuels <span class="muted small">(ajoutés tout seuls chaque mois sur la note)</span></h3>
+      ${(G.forfaits||[]).map((f,i)=>`<div class="gr-row">${txt_(`forfaits.${i}.nom`,f.nom,'Service client en français')} ${num_(`forfaits.${i}.prix`,f.prix,'300',90)} € / mois, à partir de <input type="month" data-g="forfaits.${i}.depuis" value="${f.depuis||todayStr().slice(0,7)}"> ${del(`forfaits.${i}`)}</div>`).join('')}
+      <div class="gr-row"><button type="button" class="link" data-gadd="forfaits">+ Ajouter un forfait mensuel</button></div></section>
+    <section><h3>📮 Frais de port</h3><div class="gr-row">${txt_('port',G.port,'ex. Payés directement par le client au transporteur',420)}</div></section></div>`};
+  const others=DB.clients.filter(x=>x.id!==cid&&grilleOf(x));
+  const foot=`${grilleOf(c)?`<button type="button" class="btn ghost danger left" id="grDel">Revenir aux prix simples</button>`:''}${others.length?`<select id="grCopy" style="padding:8px;border-radius:9px;border:1px solid var(--line);background:var(--panel2);color:var(--ink)"><option value="">Copier la grille de…</option>${others.map(x=>`<option value="${x.id}">${h(x.nom)}</option>`).join('')}</select>`:''}<button type="button" class="btn ghost" id="grStd">Partir de la plaquette</button><button type="button" class="btn ghost" data-act="close">Annuler</button><button class="btn primary">Enregistrer</button>`;
+  const setP=(path,v)=>{const k=path.split('.');let o=G;for(let i=0;i<k.length-1;i++)o=o[k[i]];o[k[k.length-1]]=v};
+  const getArr=path=>{const k=path.split('.');let o=G;for(const x of k)o=o[x]=o[x]??[];return o};
+  modal('Grille tarifaire — '+h(c.nom),`<div id="grBox">${body()}</div>`,{wide:true,foot,onMount(f){
+    const redraw=()=>{$('#grBox').innerHTML=body()};
+    f.addEventListener('input',e=>{const t=e.target;if(t.id==='gPal'){pal=t.value;return}if(t.id==='gBac'){bac=t.value;return}const p=t.dataset.g;if(!p)return;setP(p,t.type==='number'?(t.value===''?'':Number(t.value)):t.value)});
+    f.addEventListener('change',e=>{const t=e.target;if(t.dataset.g&&t.tagName==='SELECT')setP(t.dataset.g,t.value);if(t.dataset.g&&/^prep\.\d+\.a$/.test(t.dataset.g))setTimeout(redraw,0);if(t.id==='grCopy'&&t.value){G=JSON.parse(JSON.stringify(grilleOf(client(t.value))));redraw();toast('Grille copiée : ajuste les prix puis enregistre')}});
+    f.addEventListener('click',e=>{const a=e.target.closest('[data-gadd]'),d=e.target.closest('[data-gdel]');
+      if(a){const p=a.dataset.gadd,arr=getArr(p);const L=arr[arr.length-1];
+        if(p==='prep')arr.push({a:(Number(L&&L.a)||0)+2,prix:''});else if(p==='remises')arr.push({min:'',rem:''});else if(p==='services')arr.push({id:uid('sv'),nom:'',prix:'',unite:'unité'});else if(p==='tranches')arr.push({id:uid('tr'),nom:'Expédition B2B',paliers:[{max:1000,prix:''}]});else if(p==='forfaits')arr.push({id:uid('ff'),nom:'',prix:'',depuis:todayStr().slice(0,7)});else arr.push({max:'',prix:''});redraw();return}
+      if(d){const k=d.dataset.gdel.split('.'),i=+k.pop();getArr(k.join('.')).splice(i,1);redraw();return}
+      if(e.target.id==='grStd'){if(confirm('Remplacer par les prix de la plaquette standard ?')){G=GR_STD();redraw()}}
+      if(e.target.id==='grDel'){if(confirm(`Supprimer la grille de ${c.nom} et revenir aux prix simples ?`)){closeModal();save('clients',{...c,grille:null});stkAuto();render();toast('Prix simples rétablis')}}});
+  },onSubmit(){
+    const n=v=>v===''||v==null?'':round2(v);
+    G.prep=G.prep.filter(t=>Number(t.a)>0&&t.prix!=='').map(t=>({a:Number(t.a),prix:round2(t.prix)})).sort((a,b)=>a.a-b.a);if(!G.prep.length){toast('Ajoute au moins un palier de préparation');return}
+    G.sup=Number(G.sup)||0;G.remises=(G.remises||[]).filter(r=>Number(r.min)>0&&Number(r.rem)>0).map(r=>({min:Number(r.min),rem:round2(r.rem)}));
+    G.reception={gratuites:Number(G.reception.gratuites)||0,carton:round2(G.reception.carton||0)};G.retour={mode:G.retour.mode==='unite'?'unite':'retour',prix:round2(G.retour.prix||0)};
+    G.services=(G.services||[]).filter(s=>String(s.nom).trim()&&s.prix!=='').map(s=>({id:s.id||uid('sv'),nom:String(s.nom).trim(),prix:round2(s.prix),unite:String(s.unite||'unité').trim()||'unité'}));
+    G.tranches=(G.tranches||[]).filter(t=>String(t.nom).trim()).map(t=>({id:t.id||uid('tr'),nom:String(t.nom).trim(),paliers:(t.paliers||[]).filter(p=>Number(p.max)>0&&p.prix!=='').map(p=>({max:Number(p.max),prix:round2(p.prix)}))})).filter(t=>t.paliers.length);
+    G.forfaits=(G.forfaits||[]).filter(f=>String(f.nom).trim()&&Number(f.prix)>0).map(f=>({id:f.id||uid('ff'),nom:String(f.nom).trim(),prix:round2(f.prix),depuis:f.depuis||todayStr().slice(0,7)}));
+    G.port=String(G.port||'').trim();
+    const row={...c,grille:G,prix_palette:n(pal),prix_bac:n(bac)};closeModal();save('clients',row);stkAuto();render();toast('Grille tarifaire enregistrée');
+    const pl=recalcPlan(cid,false);if(pl.length&&confirm(`${pl.length} commande(s) non payée(s) de ${c.nom} n’ont pas le montant de cette grille.\nTotal : ${eur(pl.reduce((s,x)=>s+x.o.montant,0))} → ${eur(pl.reduce((s,x)=>s+x.n,0))}\n\nLes recalculer maintenant ?`))applyRecalc(pl)}})}
+/* + Prestation (à l'unité ou par tranche) */
+function prestaForm(cid){const c=client(cid),g=grilleOf(c);if(!g)return;const its=(g.services||[]).map(s=>({k:'s:'+s.id,nom:s.nom,txt:`${eur(s.prix)} / ${s.unite}`,s})).concat((g.tranches||[]).map(t=>({k:'t:'+t.id,nom:t.nom,txt:t.paliers.map(p=>`≤ ${num(p.max)} : ${eur(p.prix)}`).join(' · '),t})));
+  const body=`<div class="grid2">${field('Prestation',chips('k',its.map(i=>[i.k,i.nom]),its[0]?.k),'span2')}${field('<span id="pqL">Quantité</span>',inp('q','','type="number" min="1" inputmode="numeric" required autofocus'))}${field('Date',inp('date',todayStr(),'type="date"'))}${field('Détail <span class="muted">(optionnel)</span>',inp('note','','placeholder="ex. réf. envoi, n° de commande…"'),'span2')}</div><p class="small" id="pqT" style="margin:0"></p>`;
+  modal('+ Prestation — '+h(c.nom),body,{onMount(f){const up=()=>{const it=its.find(i=>i.k===f.elements.k.value),q=parseInt(f.elements.q.value)||0;if(!it)return;$('#pqL').textContent=it.s?`Quantité (${it.s.unite})`:'Nombre d’unités';$('#pqT').innerHTML=`${h(it.txt)}${q?` → <b>${eur(it.s?round2(q*it.s.prix):trancheFee(it.t,q))}</b>`:''}`};f.addEventListener('input',up);f.addEventListener('chipchange',up);up()},
+    onSubmit(d){const it=its.find(i=>i.k===d.k),q=parseInt(d.q)||0;if(!it||q<=0){toast('Indique une quantité');return}
+      const mt=it.s?round2(q*it.s.prix):trancheFee(it.t,q);
+      closeModal();save('frais',{id:uid('pr'),date:d.date||todayStr(),client_id:cid,libelle:it.s?`${it.nom} — ${num(q)} ${it.s.unite}${q>1&&!/s$/.test(it.s.unite)?'s':''}`:`${it.nom} — ${num(q)} unités`,qte:it.s?q:1,pu:it.s?it.s.prix:mt,montant:mt,paiement:'non',montant_paye:0,date_paiement:'',auto:'presta',notes:(d.note||'').trim()});toast(`${eur(mt)} ajouté à la note de ${c.nom}`)}})}
 
 const STEP_COND={toujours:'Toujours',multi:'Si 2 articles ou +',mono:'Si 1 seul article',ups:'Si emballage facturé',premiere:'1re commande du client final'};
 const STEP_PRESETS=[['insert','Carte de remerciement'],['protection','Papier de soie'],['protection','Papier bulle'],['fermeture','Sticker logo pour fermer'],['insert','Flyer promo'],['insert','Échantillon offert'],['controle','Vérifier produit et quantité avant fermeture'],['controle','Photo du colis avant fermeture'],['etiquette','Étiquette fragile']];
@@ -1219,8 +1315,9 @@ function vClient(){
     ${kpi('Retours (90 j)',DB.retours.filter(x=>x.client_id===c.id&&x.date>=d90).reduce((s,x)=>s+x.qte,0))}
     ${kpi('Délai d’expédition (30 j)',fmtDelay(delayStats(c.id,30).avg),lateOrders(c.id).length?`${lateOrders(c.id).length} en retard`:'aucun retard',lateOrders(c.id).length?'bad':'')}
     ${(()=>{const mg=margeClient(c.id,t.slice(0,7));return kpi('Marge ce mois',eur(mg.marge),mg.ca?`${num((mg.taux||0)*100)} % · CA ${eur(mg.ca)} − coûts ${eur(mg.cout)}`:(mg.cout?`coûts ${eur(mg.cout)} (logistique interne)`:'—'),mg.marge<0?'bad':mg.ca?'ok':'')})()}
-    ${logi?kpi('Ses prix',eur(pr.prep),`retour ${eur(pr.retour)} · palette ${eur(pr.palette)}/mois · bac ${eur(pr.bac)}/mois`,'',`data-act="editClient" data-id="${c.id}"`):''}
+    ${logi&&!grilleOf(c)?kpi('Ses prix',eur(pr.prep),`retour ${eur(pr.retour)} · palette ${eur(pr.palette)}/mois · bac ${eur(pr.bac)}/mois`,'',`data-act="editClient" data-id="${c.id}"`):''}
   </div>
+  ${logi||grilleOf(c)?grilleCard(c):''}
   ${logi||hasStk(c.id)?stkCard(c):''}
   ${provCard(c)}
   <div class="card releve"><div class="card-h"><h2>Note du mois — ${h(c.nom)}</h2>
@@ -1737,8 +1834,8 @@ function returnNewForm(orderId){
       else el.innerHTML=E.num.value.trim()?`${pill('Commande introuvable','warn')} <span class="muted">— vérifie le n° ou choisis le client et ajoute les produits à la main.</span>`:'<span class="muted">Sans n° de commande : choisis le client puis ajoute les produits.</span>'}
     const sel=(k,i,obj,cur)=>`<select data-r="${i}" data-k="${k}" class="mini-sel" aria-label="${k}">${Object.entries(obj).map(([v,x])=>opt(v,x[0],cur)).join('')}</select>`;
     function feeBox(){const c=client(E.client_id.value.trim()||(order&&order.client_id)),box=$('#retfee');if(!c){box.innerHTML='';return}
-      if(feeOn==null)feeOn=c.type!=='Marque propre';const pr=prices(c);
-      box.innerHTML=`<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><button type="button" class="btn ${feeOn?'primary':''}" id="feeBtn">${feeOn?'✓ ':'+ '}${eur(pr.retour)} — retour facturé</button><span class="small muted">${feeOn?`ajouté tout de suite sur la note de ${h(c.nom)}`:'clique pour facturer ce retour au client'}</span></div>`;
+      if(feeOn==null)feeOn=c.type!=='Marque propre';const rf=retFee(c,R.reduce((s,r)=>s+r.q,0));
+      box.innerHTML=`<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><button type="button" class="btn ${feeOn?'primary':''}" id="feeBtn">${feeOn?'✓ ':'+ '}${eur(rf)} — retour facturé</button><span class="small muted">${feeOn?`ajouté tout de suite sur la note de ${h(c.nom)}`:'clique pour facturer ce retour au client'}</span></div>`;
       $('#feeBtn').onclick=()=>{feeOn=!feeOn;feeBox()}}
     function draw(){info();feeBox();
       $('#rlines').innerHTML=R.length?R.map((r,i)=>`<div class="ln ${r.q?'has':''}"><div class="nm"><b>${h(pname(r.p))}</b><small>${r.max?`commandé ×${r.max}`:'ajouté à la main'}${r.prev?` · <span class="neg">déjà retourné ×${r.prev}</span>`:''}</small></div>
@@ -1760,7 +1857,7 @@ function returnNewForm(orderId){
     const cid=(order&&order.client_id)||d.client_id.trim()||prod(rows[0].p)?.client_id||'';
     const dossier=uid('dos'),note=[(d.notes||'').trim(),!order&&d.num.trim()?`n° ${d.num.trim()}`:''].filter(Boolean).join(' · ');
     const items=rows.map(r=>['retours',{id:uid('ret'),dossier,date:d.date||todayStr(),client_id:cid,commande_id:order?order.id:'',produit_id:r.p,qte:r.q,motif:d.motif,etat:r.etat,decision:r.decision,notes:note}]);
-    const fee=prices(client(cid)).retour,billed=feeOn&&fee>0&&!!client(cid);if(billed)items.push(['frais',{id:'fr_'+dossier,date:d.date||todayStr(),client_id:cid,libelle:`Retour${order?' — commande '+order.numero:''}`,qte:1,pu:fee,montant:fee,paiement:'non',montant_paye:0,date_paiement:'',auto:'retour',notes:rows.map(r=>pname(r.p)+' ×'+r.q).join(', ')}]);
+    const fee=retFee(client(cid),rows.reduce((s,r)=>s+r.q,0)),billed=feeOn&&fee>0&&!!client(cid);if(billed)items.push(['frais',{id:'fr_'+dossier,date:d.date||todayStr(),client_id:cid,libelle:`Retour${order?' — commande '+order.numero:''}`,qte:1,pu:fee,montant:fee,paiement:'non',montant_paye:0,date_paiement:'',auto:'retour',notes:rows.map(r=>pname(r.p)+' ×'+r.q).join(', ')}]);
     LS.set('cs_lastClient',cid);closeModal();saveMany(items);const back=rows.filter(r=>r.decision==='stock').reduce((s,r)=>s+r.q,0);
     toast(`Retour enregistré · ${rows.reduce((s,r)=>s+r.q,0)} article(s)${back?` · +${back} en stock`:''}${billed?` · ${eur(fee)} sur la note du client`:''}`);
     if(d.echange)orderForm(null,cid,{lignes:rows.map(r=>({p:r.p,q:r.q,u:0})),notes:`Échange suite au retour${order?' de '+order.numero:''}`,destinataire:order?.destinataire||''});
@@ -1802,18 +1899,21 @@ function receptionForm(){
   if(!DB.produits.some(p=>p.actif)){toast('Ajoute d’abord un produit');productForm();return}
   const ow=owners().filter(o=>DB.produits.some(p=>p.actif&&p.client_id===o.id));
   const last=LS.get('cs_lastOwner',null);const cur=ow.some(o=>o.id===last)?last:ow[0].id;
-  const body=`<div class="grid2">${field('Stock de',selF('owner',ow.map(o=>[o.id,o.nom]),cur))}${field('Date',inp('date',todayStr(),'type="date"'))}${field('Référence <span class="muted">(BL, fournisseur, n° de colis…)</span>',inp('note','','placeholder="ex. BL 2026-118"'),'span2')}</div>
+  const body=`<div class="grid2">${field('Stock de',selF('owner',ow.map(o=>[o.id,o.nom]),cur))}${field('Date',inp('date',todayStr(),'type="date"'))}${field('Référence <span class="muted">(BL, fournisseur, n° de colis…)</span>',inp('note','','placeholder="ex. BL 2026-118"'),'span2')}<div class="fld span2" id="rcBox"></div></div>
     <div class="lines-h"><b>Quantités reçues</b></div><div class="lines" id="rlines"></div>`;
   modal('Réception de stock',body,{wide:true,onMount(f){
     const draw=()=>{const ps=DB.produits.filter(p=>p.actif&&p.client_id===f.elements.owner.value).sort((a,b)=>a.nom.localeCompare(b.nom));
       $('#rlines').innerHTML=ps.map(p=>`<div class="ln"><div class="nm"><b>${h(p.nom)}</b><small>${p.sku?h(p.sku)+' · ':''}stock actuel ${num(stockOf(p.id))}${p.fefo?' · <span style="color:var(--warn)">suivi DLC</span>':''}</small></div>${p.fefo?`<input class="mini-num" style="width:110px;text-align:left" name="l_${p.id}" placeholder="N° de lot"><input class="mini-num" style="width:150px;text-align:left" type="date" name="d_${p.id}" title="DLC">`:''}<div class="step"><input type="number" min="0" inputmode="numeric" placeholder="0" name="q_${p.id}" style="width:80px"></div></div>`).join('');
-      const fi=$('#rlines input');if(fi)fi.focus()};
+      const fi=$('#rlines input');if(fi)fi.focus();
+      const g=grilleOf(client(f.elements.owner.value)),rb=$('#rcBox');if(g&&(g.reception.gratuites||g.reception.carton)){const n=DB.frais.filter(x=>x.client_id===f.elements.owner.value&&x.auto==='reception').length+1,free=n<=g.reception.gratuites;rb.innerHTML=`<span>Cartons reçus <span class="muted">(livraison n° ${n} · ${free?'offerte':eur(g.reception.carton)+' / carton'})</span></span><input type="number" name="cartons" min="0" inputmode="numeric" placeholder="0" style="max-width:140px">`}else rb.innerHTML=''};
     f.elements.owner.addEventListener('change',draw);draw();
   },onSubmit(d){
     const items=Object.entries(d).filter(([k,v])=>k.startsWith('q_')&&parseInt(v)>0).map(([k,v])=>{const pid=k.slice(2);return['mouvements',{id:uid('mvt'),date:d.date||todayStr(),produit_id:pid,type:'reception',qte:parseInt(v),lot:(d['l_'+pid]||'').trim(),dlc:d['d_'+pid]||'',note:d.note.trim()}]});
     if(!items.length){toast('Saisis au moins une quantité');return}
     const miss=items.filter(([,r])=>prod(r.produit_id)?.fefo&&!r.dlc);if(miss.length){toast(`Indique la DLC de : ${miss.map(([,r])=>pname(r.produit_id)).join(', ')}`);return}
-    LS.set('cs_lastOwner',d.owner);closeModal();saveMany(items);toast(`Réception enregistrée · ${items.reduce((s,[,r])=>s+r.qte,0)} unités`);
+    const g=grilleOf(client(d.owner));let rcTxt='';if(g&&(g.reception.gratuites||g.reception.carton)){const nC=parseInt(d.cartons)||0,n=DB.frais.filter(x=>x.client_id===d.owner&&x.auto==='reception').length+1,free=n<=g.reception.gratuites,mt=free?0:round2(nC*g.reception.carton);
+      items.push(['frais',{id:uid('rc'),date:d.date||todayStr(),client_id:d.owner,libelle:`Réception n° ${n} — ${nC} carton(s)${free?' (offerte)':''}`,qte:nC,pu:free?0:g.reception.carton,montant:mt,paiement:mt?'non':'paye',montant_paye:0,date_paiement:mt?'':todayStr(),auto:'reception',notes:d.note.trim()}]);rcTxt=mt?` · ${eur(mt)} sur la note`:' · livraison offerte'}
+    LS.set('cs_lastOwner',d.owner);closeModal();saveMany(items);toast(`Réception enregistrée · ${items.filter(([s])=>s==='mouvements').reduce((s,[,r])=>s+r.qte,0)} unités${rcTxt}`);
   }});
 }
 function adjustForm(pid){
@@ -1895,7 +1995,7 @@ function feeForm(cid,src){
     closeModal();save('frais',row);toast('Ligne mise à jour');
   }});
 }
-function retFeeRow(dossier){const rs=DB.retours.filter(r=>(r.dossier||r.id)===dossier);if(!rs.length)return null;const r0=rs[0],c=client(r0.client_id),o=DB.commandes.find(x=>x.id===r0.commande_id),fee=prices(c).retour;
+function retFeeRow(dossier){const rs=DB.retours.filter(r=>(r.dossier||r.id)===dossier);if(!rs.length)return null;const r0=rs[0],c=client(r0.client_id),o=DB.commandes.find(x=>x.id===r0.commande_id),fee=retFee(c,rs.reduce((s,r)=>s+r.qte,0));
   return{id:'fr_'+dossier,date:r0.date,client_id:r0.client_id,libelle:`Retour${o?' — commande '+o.numero:''}`,qte:1,pu:fee,montant:fee,paiement:'non',montant_paye:0,date_paiement:'',auto:'retour',notes:rs.map(r=>pname(r.produit_id)+' ×'+r.qte).join(', ')}}
 function prodHistory(pid){
   const p=prod(pid),f=forecast(p),wk=weekly(pid,12),t=todayStr();
@@ -2083,6 +2183,7 @@ const ACT={
   retDecide:d=>{const r=DB.retours.find(x=>x.id===d.id);const etat=r.etat==='a_verifier'?({stock:'revendable',detruit:'abime'}[d.v]||r.etat):r.etat;save('retours',{...r,decision:d.v,etat});toast(d.v==='stock'?`${pname(r.produit_id)} : +${r.qte} en stock`:DECI[d.v][0])},
   retNotify:d=>{const rs=DB.retours.filter(r=>(r.dossier||r.id)===d.id);const c=client(rs[0]?.client_id);const t=retText(d.id);if(c?.telephone)wa(c.telephone,t);else copy(t)},
   retPending:()=>{F.returns.dec='attente';render()},
+  grilleEdit:d=>grilleForm(d.id),prestaAdd:d=>prestaForm(d.id),
   embMenu:d=>embMenu(d.id),embPlus:d=>{const o=findO(d.id);save('commandes',embAdd(o,d.p,1));window.__embRefresh&&window.__embRefresh()},
   embSub:d=>{const o=findO(d.id);save('commandes',embAdd(o,d.p,-1));toast('Emballage retiré')},
   embClear:d=>{const o=findO(d.id);let r=o;(o.emb||[]).forEach(e=>r=embAdd(r,e.p,-e.q));save('commandes',r);window.__embRefresh&&window.__embRefresh()},
