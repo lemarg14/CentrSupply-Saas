@@ -163,7 +163,7 @@ details.help p{margin:8px 0 0}
 .ln:last-child{border-bottom:0}
 .ups{border:1px solid var(--line);background:var(--panel);border-radius:99px;padding:3px 9px;font-size:12px;font-weight:600;color:var(--faint);cursor:pointer;white-space:nowrap}
 .ups.on{background:var(--warn-soft);border-color:var(--warn);color:var(--warn)}
-.emb-grid{display:flex;flex-wrap:wrap;gap:8px}.emb-b{display:flex;flex-direction:column;align-items:flex-start;gap:1px;min-width:118px;padding:9px 34px 9px 12px;border-radius:12px;border:1px solid var(--line);background:var(--panel2);color:var(--ink);cursor:pointer;position:relative;text-align:left;font:inherit}.emb-b b{font-size:13.5px}.emb-b span{font-size:12.5px;color:var(--accent);font-weight:700}.emb-b.on{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent) inset}.emb-b i{position:absolute;top:6px;right:8px;font-style:normal;font-weight:800;font-size:12px}.sc-emb{margin-top:4px}.emb-cell{display:inline-flex;gap:4px;flex-wrap:wrap;align-items:center;justify-content:flex-end}
+.emb-grid{display:flex;flex-wrap:wrap;gap:8px}.emb-b{display:flex;flex-direction:column;align-items:flex-start;gap:1px;min-width:118px;padding:9px 34px 9px 12px;border-radius:12px;border:1px solid var(--line);background:var(--panel2);color:var(--ink);cursor:pointer;position:relative;text-align:left;font:inherit}.emb-b b{font-size:13.5px}.emb-b span{font-size:12.5px;color:var(--accent);font-weight:700}.emb-b.on{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent) inset}.emb-b i{position:absolute;top:6px;right:8px;font-style:normal;font-weight:800;font-size:12px}.sc-emb{margin-top:4px}.stk-calc{display:grid;gap:8px;padding:10px 12px;border-radius:10px;background:var(--panel2);border:1px solid var(--line)}.emb-cell{display:inline-flex;gap:4px;flex-wrap:wrap;align-items:center;justify-content:flex-end}
 .upsTag{display:inline-block;background:var(--warn-soft);color:var(--warn);padding:0 6px;font-size:11px;border-radius:6px;font-weight:600;margin-right:4px}
 .mini-sel{padding:5px 6px;border-radius:8px;border:1px solid var(--line);background:var(--panel);font-size:12.5px;max-width:150px}
 .mini-num{width:92px;padding:6px 8px;border-radius:8px;border:1px solid var(--line);background:var(--panel2);text-align:right}
@@ -528,7 +528,12 @@ async function flush(){
   if(!Q.length){setSync('ok');return}
   flushing=true;setSync('busy');
   try{while(Q.length){const b=Q.slice(0,150);await api({action:'bulk',ops:b});Q.splice(0,b.length);LS.set('cs_queue',Q)}setSync('ok')}
-  catch(e){setSync('err',e.message)}
+  catch(e){const mm=/Onglet inconnu\s*:\s*(\w+)/.exec(e.message||'');
+    if(mm){const sh=mm[1],held=Q.filter(o=>o.sheet===sh),rest=Q.filter(o=>o.sheet!==sh);
+      try{while(rest.length){const b=rest.slice(0,150);await api({action:'bulk',ops:b});rest.splice(0,b.length)}}catch(e2){}
+      Q.length=0;Q.push(...held,...rest);LS.set('cs_queue',Q);
+      setSync('err',`ta Google Sheet tourne encore avec l’ancien Code.gs (onglet « ${sh} » inconnu). Colle le nouveau Code.gs dans Apps Script puis Déployer → Gérer les déploiements → crayon → Nouvelle version. Le reste est bien synchronisé`)}
+    else setSync('err',e.message)}
   flushing=false;
 }
 async function pull(showToast){
@@ -536,7 +541,7 @@ async function pull(showToast){
   if(Q.length)await flush();
   if(Q.length||flushing)return;
   setSync('busy');
-  try{const j=await api({action:'all'});DB=normDB(j.data);persist();setSync('ok');render();if(showToast)toast('Données à jour')}
+  try{const j=await api({action:'all'});DB=normDB(j.data);persist();setSync('ok');stkAuto();render();if(showToast)toast('Données à jour')}
   catch(e){setSync('err',e.message)}
 }
 function setSync(state,msg){SYNC={state,msg:msg||''};renderSync();renderBanner()}
@@ -687,34 +692,45 @@ function embMenu(oid){const o=findO(oid);if(!o)return;const its=embItems();
 
 /* ============ Stockage (palettes et bacs) ============ */
 const STK_T={palette:['Palette','Palettes','🧱'],bac:['Bac','Bacs','🗃️']};
-function stkCfg(){const r=DB.parametres.find(x=>x.id==='stockage');let g=null;try{g=r&&r.valeur?JSON.parse(r.valeur):null}catch(e){}return Object.assign({mode:'max'},g||{})}
-const STK_MODES={max:'Mois commencé : nombre maximum du mois',prorata:'Au prorata des jours stockés'};
+function stkCfg(){const r=DB.parametres.find(x=>x.id==='stockage');let g=null;try{g=r&&r.valeur?JSON.parse(r.valeur):null}catch(e){}return Object.assign({mode:'prorata'},g||{})}
+const STK_MODES={prorata:'Au prorata des jours stockés',max:'Mois commencé : nombre maximum du mois'};
 const stkAt=(cid,t,d)=>Math.max(0,DB.stockage.filter(x=>x.client_id===cid&&x.type===t&&x.date<=d).reduce((s,x)=>s+(Number(x.qte)||0),0));
 const hasStk=cid=>DB.stockage.some(x=>x.client_id===cid);
 const monthEnd=m=>{const d=new Date(m+'-01T12:00:00');d.setMonth(d.getMonth()+1);d.setDate(0);return d.toISOString().slice(0,10)};
-function stkUnits(cid,t,m){const end=[monthEnd(m),todayStr()].sort()[0],a=m+'-01';if(end<a)return 0;const mode=stkCfg().mode;
-  const days=[];for(let d=a;d<=end;d=addDays(d,1))days.push(stkAt(cid,t,d));
-  if(mode==='prorata'){const nd=Number(monthEnd(m).slice(8));return round2(days.reduce((s,x)=>s+x,0)/nd)}return Math.max(0,...days)}
-function stkBillData(cid,m){const c=client(cid),pr=prices(c),parts=[];let tot=0;
-  for(const t in STK_T){const u=stkUnits(cid,t,m);if(!u)continue;const pu=pr[t]||0,mt=round2(u*pu);tot+=mt;parts.push({t,u,pu,mt})}
-  return{parts,tot:round2(tot),lib:`Stockage ${monthLabel(m)} — `+parts.map(p=>`${num(p.u)} ${(p.u>1?STK_T[p.t][1]:STK_T[p.t][0]).toLowerCase()} × ${eur(p.pu)}`).join(' + ')}}
+function stkPeriods(cid,t,m){const end=[monthEnd(m),todayStr()].sort()[0],a=m+'-01',out=[];if(end<a)return out;
+  for(let d=a;d<=end;d=addDays(d,1)){const n=stkAt(cid,t,d),l=out[out.length-1];if(l&&l.n===n){l.to=d;l.j++}else out.push({from:d,to:d,n,j:1})}return out}
+function stkUnits(cid,t,m){const P=stkPeriods(cid,t,m);if(!P.length)return 0;
+  if(stkCfg().mode==='prorata'){const nd=Number(monthEnd(m).slice(8));return round2(P.reduce((s,x)=>s+x.n*x.j,0)/nd)}return Math.max(0,...P.map(x=>x.n))}
+function stkBillData(cid,m){const c=client(cid),pr=prices(c),parts=[],det=[];let tot=0;const nd=Number(monthEnd(m).slice(8)),pro=stkCfg().mode==='prorata',cur=m===todayStr().slice(0,7);
+  for(const t in STK_T){const P=stkPeriods(cid,t,m).filter(x=>x.n>0);if(!P.length)continue;const pj=P.reduce((s,x)=>s+x.n*x.j,0),u=stkUnits(cid,t,m),pu=pr[t]||0,mt=round2(pro?pj*pu/nd:u*pu);if(!mt)continue;tot+=mt;parts.push({t,u,pu,mt,P});
+    det.push(`${STK_T[t][1]} : `+P.map(x=>`${x.n} du ${+x.from.slice(8)} au ${+x.to.slice(8)} (${x.j} j)`).join(', ')+(pro?` = ${pj} ${STK_T[t][0].toLowerCase()}-jours ÷ ${nd} j × ${eur(pu)} = ${eur(mt)}`:` → max ${u} × ${eur(pu)}`))}
+  return{parts,tot:round2(tot),lib:`Stockage ${monthLabel(m)}${cur?' (en cours)':''} — `+parts.map(p=>`${p.u.toLocaleString('fr-FR',{maximumFractionDigits:2})} ${(p.u>1?STK_T[p.t][1]:STK_T[p.t][0]).toLowerCase()} × ${eur(p.pu)}`).join(' + '),note:det.join(' · ')}}
 const stkFeeId=(cid,m)=>`stk_${cid}_${m}`;
-function stkBill(cid,m,silent){const B=stkBillData(cid,m),id=stkFeeId(cid,m),cur=DB.frais.find(x=>x.id===id);
-  if(!B.tot){if(cur&&cur.paiement!=='paye'){removeRow('frais',id,true)}if(!silent)toast('Rien à facturer pour ce mois');return 0}
+function stkRow(cid,m){const B=stkBillData(cid,m),id=stkFeeId(cid,m),cur=DB.frais.find(x=>x.id===id);
+  if(!B.tot)return cur&&cur.paiement!=='paye'?{del:id}:null;
   const d=[monthEnd(m),todayStr()].sort()[0];
-  const row=Object.assign(cur?{...cur}:{id,paiement:'non',montant_paye:0,date_paiement:'',notes:''},{date:d,client_id:cid,libelle:B.lib,qte:1,pu:B.tot,montant:B.tot,auto:'stockage'});
-  if(cur&&cur.paiement==='paye'&&B.tot>cur.montant)row.paiement='partiel';
-  save('frais',row);if(!silent)toast(`${B.lib} = ${eur(B.tot)} sur la note de ${cname(cid)}`);return B.tot}
+  const row=Object.assign(cur?{...cur}:{id,paiement:'non',montant_paye:0,date_paiement:''},{date:d,client_id:cid,libelle:B.lib,qte:1,pu:B.tot,montant:B.tot,auto:'stockage',notes:B.note});
+  if(cur&&cur.paiement==='paye'&&B.tot>cur.montant+0.004)row.paiement='partiel';
+  if(cur&&cur.montant===row.montant&&cur.libelle===row.libelle&&cur.notes===row.notes&&cur.date===row.date&&cur.paiement===row.paiement)return null;return{row}}
+/* Ajoute / met à jour tout seul la ligne de stockage de chaque mois sur la note du client */
+function stkAuto(){if(!DB.stockage.length)return 0;const now=todayStr().slice(0,7);let n=0;
+  const cids=[...new Set(DB.stockage.map(x=>x.client_id))];
+  cids.forEach(cid=>{if(!client(cid))return;let m=DB.stockage.filter(x=>x.client_id===cid).map(x=>x.date.slice(0,7)).sort()[0];let guard=0;
+    let lim=now;for(let k=0;k<12;k++)lim=prevMonth(lim);if(m<lim)m=lim;
+    while(m&&m<=now&&guard++<24){const r=stkRow(cid,m);if(r&&r.row){put('frais',r.row);n++}else if(r&&r.del){DB.frais=DB.frais.filter(x=>x.id!==r.del);if(CFG.url)Q.push({action:'delete',sheet:'frais',id:r.del});n++}m=nextMonth(m)}});
+  if(n){persist();flush()}return n}
+const nextMonth=m=>{const [y,mo]=m.split('-').map(Number);const d=new Date(y,mo,1);return d.getFullYear()+'-'+pad(d.getMonth()+1)};
 const stkBilled=(cid,m)=>{const f=DB.frais.find(x=>x.id===stkFeeId(cid,m));return f?f.montant:null};
-function stkMove(cid,t,q,note){save('stockage',{id:uid('stk'),date:todayStr(),client_id:cid,type:t,qte:q,note:note||''});
+function stkMove(cid,t,q,note){put('stockage',{id:uid('stk'),date:todayStr(),client_id:cid,type:t,qte:q,note:note||''});logEntry('stockage','',`${STK_T[t][0]} ${q>0?'+':''}${q} · ${cname(cid)}`);stkAuto();persist();render();flush();
   toast(`${STK_T[t][2]} ${q>0?'+':''}${q} ${STK_T[t][0].toLowerCase()} · ${cname(cid)} : ${stkAt(cid,t,todayStr())} stocké(s)`)}
 function stkCard(c){const t=todayStr(),m=t.slice(0,7),pm=prevMonth(m),pr=prices(c);
   const L=DB.stockage.filter(x=>x.client_id===c.id).sort((a,b)=>(b.date+b.created).localeCompare(a.date+a.created));
   const cell=k=>`<div class="kpi" style="padding:12px 14px"><div class="l">${STK_T[k][2]} ${STK_T[k][1]} stocké(e)s</div><div class="v" style="display:flex;align-items:center;gap:10px"><button class="btn sm" data-act="stkMv" data-id="${c.id}" data-t="${k}" data-q="-1" aria-label="moins">−</button>${num(stkAt(c.id,k,t))}<button class="btn sm" data-act="stkMv" data-id="${c.id}" data-t="${k}" data-q="1" aria-label="plus">+</button></div><div class="s">${eur(pr[k])} / mois · <button class="link" data-act="stkSet" data-id="${c.id}" data-t="${k}">saisir un nombre</button></div></div>`;
   const B=stkBillData(c.id,m),BP=stkBillData(c.id,pm),bp=stkBilled(c.id,pm);
   return `<div class="card"><div class="card-h"><h2>🧱 Stockage</h2><span class="muted small">${STK_MODES[stkCfg().mode]}</span>
-    <div class="sp">${BP.tot?`<button class="btn sm ${bp==null||Math.abs(bp-BP.tot)>0.004?'primary':''}" data-act="stkBill" data-id="${c.id}" data-m="${pm}">${bp==null?'Facturer':bp!==BP.tot?'Mettre à jour':'✓ Facturé'} ${monthLabel(pm)} · ${eur(BP.tot)}</button>`:''}${B.tot?`<button class="btn sm ghost" data-act="stkBill" data-id="${c.id}" data-m="${m}">${stkBilled(c.id,m)==null?'Facturer':'Mettre à jour'} ${monthLabel(m)} · ${eur(B.tot)}</button>`:''}</div></div>
+</div>
     <div class="card-b"><div class="kpis" style="grid-template-columns:repeat(2,1fr);margin:0 0 10px">${cell('palette')}${cell('bac')}</div>
+    ${B.tot||BP.tot?`<div class="stk-calc">${[[m,B],[pm,BP]].filter(([,x])=>x.tot).map(([mm,x])=>`<div><b>${monthLabel(mm)}${mm===m?' (en cours, au '+fd(t)+')':''} : ${eur(x.tot)}</b> <span class="muted small">· ajouté automatiquement à la note du mois</span><div class="small muted">${h(x.note)}</div></div>`).join('')}</div>`:''}
     ${L.length?`<details><summary class="small muted" style="cursor:pointer">Historique des entrées / sorties (${L.length})</summary><div class="tbl" style="margin-top:6px"><table><tbody>${L.slice(0,30).map(x=>`<tr><td class="nowrap">${fd(x.date)}</td><td>${STK_T[x.type]?.[2]||''} ${h(STK_T[x.type]?.[0]||x.type)}</td><td class="r"><b class="${x.qte>0?'pos':'neg'}">${x.qte>0?'+':''}${x.qte}</b></td><td class="small muted">${h(x.note||'')}</td><td class="r"><button class="x" data-act="stkDel" data-id="${x.id}" title="Supprimer">×</button></td></tr>`).join('')}</tbody></table></div></details>`:`<p class="muted small" style="margin:0">Clique sur + quand une palette ou un bac de ce client entre en stock, − quand il sort. La facture du mois se calcule toute seule.</p>`}</div></div>`}
 function stkSetForm(cid,t){const cur=stkAt(cid,t,todayStr());const v=prompt(`${STK_T[t][1]} stocké(e)s pour ${cname(cid)} aujourd’hui :`,String(cur));if(v===null)return;const n=parseInt(v);if(isNaN(n)||n<0){toast('Nombre invalide');return}if(n!==cur)stkMove(cid,t,n-cur,'Correction')}
 
@@ -886,7 +902,6 @@ function vHome(){
     ${kpi('Délai d’expédition (30 j)',fmtDelay(ds.avg),ds.n?`${num(ds.j1*100)} % expédiées à J+1 max`:'pas encore de données','',`data-act="go" data-r="picking"`)}
   </div>
   ${(()=>{const n=recalcPlan('',false).length,e=DB.commandes.filter(o=>['expediee','livree'].includes(o.statut)&&!o.date_exp).length;return n||e?`<div class="banner warn noprint">⚠ <b>${n?`${n} commande(s) non payée(s) n’ont pas le bon montant`:''}${n&&e?' · ':''}${e?`${e} expédiée(s) sans date d’expédition`:''}</b> <button class="btn sm" data-act="checkData">Vérifier et corriger</button></div>`:''})()}
-  ${(()=>{const pm=prevMonth(todayStr().slice(0,7)),n=DB.clients.filter(c=>hasStk(c.id)&&stkBillData(c.id,pm).tot&&stkBilled(c.id,pm)==null).length;return n?`<div class="banner warn noprint">🧱 <b>Stockage ${monthLabel(pm)} pas encore facturé pour ${n} client(s)</b> <button class="btn sm" data-act="stkBillAll" data-m="${pm}">Facturer maintenant</button> <button class="btn sm ghost" data-act="go" data-r="payments">Voir</button></div>`:''})()}
   ${late.length?`<div class="banner err noprint">⚠ <b>${late.length} commande(s) attendent depuis plus de 48 h</b> <button class="btn sm" data-act="go" data-r="picking">Ouvrir la préparation</button></div>`:''}
   <div class="cols">
     <div class="stack">
@@ -1010,7 +1025,7 @@ function vPayments(){
     ${kpi('Encaissé ce mois',eur(encM),monthLabel(m),'ok')}
   </div>
   ${(()=>{const pm=prevMonth(m),cs=DB.clients.filter(c=>hasStk(c.id)).map(c=>({c,B:stkBillData(c.id,pm),b:stkBilled(c.id,pm),cur:stkBillData(c.id,m)})).filter(x=>x.B.tot||x.cur.tot);if(!cs.length)return'';const todo=cs.filter(x=>x.B.tot&&(x.b==null||Math.abs(x.b-x.B.tot)>0.004));
-    return `<div class="card"><div class="card-h"><h2>🧱 Stockage</h2><span class="muted small">${STK_MODES[stkCfg().mode]}</span><div class="sp">${todo.length?`<button class="btn sm primary" data-act="stkBillAll" data-m="${pm}">Facturer ${monthLabel(pm)} (${todo.length})</button>`:''}</div></div><div class="tbl"><table><thead><tr><th>Client</th><th class="r">Palettes</th><th class="r">Bacs</th><th class="r">${monthLabel(pm)}</th><th class="r">${monthLabel(m)} (en cours)</th></tr></thead><tbody>${cs.map(x=>`<tr><td><button class="link" data-act="openClient" data-id="${x.c.id}">${h(x.c.nom)}</button></td><td class="r">${num(stkAt(x.c.id,'palette',t))}</td><td class="r">${num(stkAt(x.c.id,'bac',t))}</td><td class="r">${x.B.tot?`${eur(x.B.tot)} ${x.b==null?`<button class="btn sm" data-act="stkBill" data-id="${x.c.id}" data-m="${pm}">Facturer</button>`:Math.abs(x.b-x.B.tot)>0.004?`<button class="btn sm" data-act="stkBill" data-id="${x.c.id}" data-m="${pm}">Mettre à jour</button>`:pill('facturé','ok')}`:'—'}</td><td class="r muted">${x.cur.tot?eur(x.cur.tot):'—'}</td></tr>`).join('')}</tbody></table></div></div>`})()}
+    return `<div class="card"><div class="card-h"><h2>🧱 Stockage</h2><span class="muted small">${STK_MODES[stkCfg().mode]}</span><span class="muted small">· ajouté automatiquement sur la note de chaque client</span></div><div class="tbl"><table><thead><tr><th>Client</th><th class="r">Palettes</th><th class="r">Bacs</th><th class="r">${monthLabel(pm)}</th><th class="r">${monthLabel(m)} (en cours)</th></tr></thead><tbody>${cs.map(x=>`<tr><td><button class="link" data-act="openClient" data-id="${x.c.id}">${h(x.c.nom)}</button></td><td class="r">${num(stkAt(x.c.id,'palette',t))}</td><td class="r">${num(stkAt(x.c.id,'bac',t))}</td><td class="r">${x.B.tot?eur(x.B.tot):'—'}</td><td class="r muted">${x.cur.tot?eur(x.cur.tot):'—'}</td></tr>`).join('')}</tbody></table></div></div>`})()}
   ${(()=>{const cs=DB.clients.filter(c=>hasProv(c.id));if(!cs.length)return'';return `<div class="card"><div class="card-h"><h2>💰 Provisions clients</h2><span class="muted small">avances versées · Total détenu ${eur(cs.reduce((s,c)=>s+provBal(c.id),0))}</span></div><div class="tbl"><table><thead><tr><th>Client</th><th class="r">📦 Traitement</th><th class="r">🚚 Transport</th><th class="r">Dû</th><th></th></tr></thead><tbody>${cs.map(c=>{const a=provBal(c.id,'traitement'),b=provBal(c.id,'transport'),du=dueTotal(c.id);return `<tr><td><button class="link" data-act="openClient" data-id="${c.id}">${h(c.nom)}</button></td><td class="r ${a<0?'neg':''}"><b>${eur(a)}</b></td><td class="r ${b<0?'neg':''}"><b>${eur(b)}</b>${b<0?' '+pill('à recharger','bad'):''}</td><td class="r">${du?eur(du):'—'}</td><td class="r nowrap">${a>0&&du>0?`<button class="btn sm primary" data-act="provPay" data-id="${c.id}">Régler avec la provision</button> `:''}<button class="btn sm ghost" data-act="provAdd" data-id="${c.id}">+ Versement</button></td></tr>`}).join('')}</tbody></table></div></div>`})()}
   ${groups.length?groups.map(g=>`<div class="card"><div class="card-h"><h2>${h(cname(g.cid))}</h2><span class="pill bad">${eur(g.tot)} dû</span><span class="muted small">${g.is.length} ligne(s) · depuis ${diffDays(g.is[0].o.date,t)} j</span>
     <div class="sp">${g.c?.telephone?`<button class="btn sm" data-act="relanceWa" data-id="${g.cid}">Relancer sur WhatsApp</button>`:''}<button class="btn sm ghost" data-act="relanceCopy" data-id="${g.cid}">Copier la relance</button><button class="btn sm" data-act="payAllClient" data-id="${g.cid}">Tout marquer payé</button></div></div>
@@ -1632,7 +1647,7 @@ function vSettings(){
     $('#pinf').onsubmit=async e=>{e.preventDefault();const pin=String(new FormData(e.target).get('pin')||'').trim();const has=DB.parametres.some(x=>x.id==='pin'&&x.valeur);
       if(pin){if(pin.length<4){toast('Code trop court (4 caractères min.)');return}saveParam('pin',await sha(pin))}else if(!has){toast('Définis d’abord un code');return}
       if(!confirm('Passer cet appareil en mode préparateur ?'))return;ROLE='prep';LS.set('cs_role','prep');go('picking');toast('Mode préparateur activé')};
-    $('#gridf').onsubmit=e=>{e.preventDefault();const d=Object.fromEntries(new FormData(e.target));saveParam('prix',JSON.stringify({prep:round2(d.prep),upsell:defPrices().upsell,retour:round2(d.retour),palette:round2(d.palette),bac:round2(d.bac)}));if(d.stkmode&&d.stkmode!==stkCfg().mode)saveParam('stockage',JSON.stringify({mode:d.stkmode}));toast('Prix enregistrés')};
+    $('#gridf').onsubmit=e=>{e.preventDefault();const d=Object.fromEntries(new FormData(e.target));saveParam('prix',JSON.stringify({prep:round2(d.prep),upsell:defPrices().upsell,retour:round2(d.retour),palette:round2(d.palette),bac:round2(d.bac)}));stkAuto();if(d.stkmode&&d.stkmode!==stkCfg().mode){saveParam('stockage',JSON.stringify({mode:d.stkmode}));stkAuto();render()}toast('Prix enregistrés')};
     const fi=$('#importf');if(fi)fi.onchange=async()=>{const file=fi.files[0];if(!file)return;try{const d=normDB(JSON.parse(await file.text()));if(!confirm(`Importer ${d.clients.length} clients, ${d.produits.length} produits, ${d.commandes.length} commandes ? Les lignes existantes avec le même identifiant seront remplacées.`))return;Object.keys(SCHEMA).forEach(s=>d[s].forEach(r=>{const a=DB[s];const i=a.findIndex(x=>x.id===r.id);if(i>=0)a[i]=r;else a.push(r);if(CFG.url)Q.push({action:'upsert',sheet:s,row:serRow(s,r)})}));LS.del('cs_demo');persist();render();flush();toast('Import terminé')}catch(e){toast('Fichier invalide')}};
   }};
 }
@@ -1863,7 +1878,7 @@ function clientForm(src){
     const n=v=>v===''?'':round2(v);
     const row=Object.assign(c,{nom:d.nom.trim(),type:d.type,contact:d.contact.trim(),telephone:d.telephone.trim(),email:d.email.trim(),prix_prep:n(d.prix_prep),prix_retour:n(d.prix_retour),prix_palette:n(d.prix_palette),prix_bac:n(d.prix_bac),emballage:d.emballage||'',notes:d.notes.trim(),actif:isNew?true:d.actif==='1'});
     ['tarifs','tarif_commande','tarif_stockage'].forEach(k=>delete row[k]);
-    closeModal();save('clients',row);toast(isNew?'Client ajouté':'Client mis à jour');
+    closeModal();save('clients',row);toast(isNew?'Client ajouté':'Client mis à jour');if(stkAuto())render();
     if(!isNew){const pl=recalcPlan(row.id,false);if(pl.length&&confirm(`${pl.length} commande(s) non payée(s) de ${row.nom} n’ont pas le bon montant avec ces prix.\nTotal : ${eur(pl.reduce((s,x)=>s+x.o.montant,0))} → ${eur(pl.reduce((s,x)=>s+x.n,0))}\n\nRecalculer maintenant ?`))applyRecalc(pl)}
   }});
 }
@@ -2072,8 +2087,8 @@ const ACT={
   embSub:d=>{const o=findO(d.id);save('commandes',embAdd(o,d.p,-1));toast('Emballage retiré')},
   embClear:d=>{const o=findO(d.id);let r=o;(o.emb||[]).forEach(e=>r=embAdd(r,e.p,-e.q));save('commandes',r);window.__embRefresh&&window.__embRefresh()},
   scEmb:d=>{const o=findO(d.id);save('commandes',embAdd(o,d.p,Number(d.q)||1));scanDraw()},
-  stkMv:d=>stkMove(d.id,d.t,Number(d.q)),stkSet:d=>stkSetForm(d.id,d.t),stkBill:d=>stkBill(d.id,d.m),stkBillAll:d=>{let n=0,tt=0;DB.clients.filter(c=>c.actif).forEach(c=>{const B=stkBillData(c.id,d.m);if(B.tot){tt+=stkBill(c.id,d.m,true);n++}});toast(n?`Stockage ${monthLabel(d.m)} facturé : ${n} client(s) · ${eur(tt)}`:'Rien à facturer')},
-  stkDel:d=>{const x=DB.stockage.find(y=>y.id===d.id);if(x&&confirm(`Supprimer cette ligne (${x.qte>0?'+':''}${x.qte} ${STK_T[x.type]?.[0]||''}) ?`))removeRow('stockage',d.id)},
+  stkMv:d=>stkMove(d.id,d.t,Number(d.q)),stkSet:d=>stkSetForm(d.id,d.t),
+  stkDel:d=>{const x=DB.stockage.find(y=>y.id===d.id);if(x&&confirm(`Supprimer cette ligne (${x.qte>0?'+':''}${x.qte} ${STK_T[x.type]?.[0]||''}) ?`)){removeRow('stockage',d.id);stkAuto();render()}},
   upsAdd:d=>{const o=findO(d.id),c=client(o.client_id),pu=isLogi(c)?prices(c).upsell:0;save('commandes',{...o,ups:(o.ups||0)+1,montant:round2(o.montant+pu)});toast(`${o.numero} : upsell ajouté${pu?' (+'+eur(pu)+')':''}`)},
   upsSub:d=>{const o=findO(d.id);if(!o.ups)return;const c=client(o.client_id),pu=isLogi(c)?prices(c).upsell:0;save('commandes',{...o,ups:o.ups-1,montant:round2(Math.max(0,o.montant-pu))});toast(`${o.numero} : upsell retiré`)},
   retBill:d=>{const row=retFeeRow(d.id);if(!row)return;save('frais',row);toast(`${eur(row.montant)} ajouté à la note de ${cname(row.client_id)}`)},
@@ -2216,7 +2231,7 @@ applyTheme(LS.get('cs_theme','dark'));
     fetch(QS.get('api')||'',{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({action:'portal',portail:PORTAL})}).then(r=>r.json()).then(j=>{if(!j.ok)throw new Error(j.error);DB=normDB(j.data);invalidate();render()})
       .catch(e=>{$('#view').innerHTML=`<div class="card">${emptyState('Lien indisponible',e.message||'Ce lien a peut-être été désactivé.')}</div>`});return}
   if(CFG.url){DB=normDB(LS.get('cs_db',null));SYNC={state:'busy'};render();pull()}
-  else{const d=LS.get('cs_db',null);if(d)DB=normDB(d);else{DB=demoDB();LS.set('cs_demo',true);persist()}SYNC={state:'local'};render()}
+  else{const d=LS.get('cs_db',null);if(d)DB=normDB(d);else{DB=demoDB();LS.set('cs_demo',true);persist()}SYNC={state:'local'};stkAuto();render()}
 })();
 </script>
 </body>
