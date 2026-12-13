@@ -83,8 +83,9 @@ function doPost(e) {
   try {
     switch (body.action) {
       case 'ping': return out({ ok: true });
-      case 'all':  return out({ ok: true, data: readAll() });
-      case 'bulk': return out({ ok: true, n: bulk(body.ops || []) });
+      case 'all':  return out({ ok: true, data: readAll(), now: new Date().toISOString() });
+      case 'since': return out(readSince(body.since));
+      case 'bulk': return out(Object.assign({ ok: true }, bulk(body.ops || [])));
       case 'photo': return out({ ok: true, data: savePhoto(body) });
       default:     return out({ ok: false, error: 'Action inconnue' });
     }
@@ -114,28 +115,55 @@ function out(o) {
   return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);
 }
 
+/** Lit un onglet. Le journal (historique) n'est lu que sur ses dernières lignes : il grossit sans fin et ralentissait toute la synchro. */
+function readSheet(ss, tz, name, filter) {
+  const sh = ss.getSheetByName(name);
+  if (!sh || sh.getLastRow() < 2) return { rows: [], ids: [] };
+  const last = sh.getLastRow(), lastCol = sh.getLastColumn();
+  const first = name === 'journal' ? Math.max(2, last - JOURNAL_MAX + 1) : 2;
+  const hdr = sh.getRange(1, 1, 1, lastCol).getValues()[0].map(String);
+  const v = sh.getRange(first, 1, last - first + 1, lastCol).getValues();
+  const iu = hdr.indexOf('updated');
+  const ids = [], rows = [];
+  v.forEach(function (r) {
+    if (r[0] === '' || r[0] === null) return;
+    ids.push(String(r[0]));
+    if (filter && iu >= 0 && !(String(r[iu]) >= filter)) return;
+    const o = {};
+    hdr.forEach(function (h, i) {
+      if (!h) return;
+      let x = r[i];
+      if (x instanceof Date) x = h === 'date' && name === 'journal' ? x.toISOString() : Utilities.formatDate(x, tz, 'yyyy-MM-dd');
+      o[h] = x;
+    });
+    rows.push(o);
+  });
+  return { rows: rows, ids: ids };
+}
+
 function readAll() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const tz = ss.getSpreadsheetTimeZone();
   const res = {};
-  Object.keys(SCHEMA).forEach(function (name) {
-    const sh = ss.getSheetByName(name);
-    if (!sh || sh.getLastRow() < 2) { res[name] = []; return; }
-    const v = sh.getRange(1, 1, sh.getLastRow(), sh.getLastColumn()).getValues();
-    const hdr = v[0].map(String);
-    res[name] = v.slice(1).filter(function (r) { return r[0] !== ''; }).map(function (r) {
-      const o = {};
-      hdr.forEach(function (h, i) {
-        if (!h) return;
-        let x = r[i];
-        if (x instanceof Date) x = h === 'date' && name === 'journal' ? x.toISOString() : Utilities.formatDate(x, tz, 'yyyy-MM-dd');
-        o[h] = x;
-      });
-      return o;
-    });
-    if (name === 'journal' && res[name].length > JOURNAL_MAX) res[name] = res[name].slice(-JOURNAL_MAX);
-  });
+  Object.keys(SCHEMA).forEach(function (name) { res[name] = readSheet(ss, tz, name, null).rows; });
   return res;
+}
+
+/** Synchro rapide : uniquement les lignes modifiées depuis la dernière synchro (+ la liste des id pour repérer les suppressions). */
+function readSince(since) {
+  const t = Date.parse(since);
+  if (!since || isNaN(t)) return { ok: true, data: readAll(), now: new Date().toISOString() };
+  const now = new Date().toISOString();
+  const from = new Date(t - 5 * 60000).toISOString(); // marge de 5 min
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const tz = ss.getSpreadsheetTimeZone();
+  const data = {}, ids = {};
+  Object.keys(SCHEMA).forEach(function (name) {
+    const r = readSheet(ss, tz, name, from);
+    data[name] = r.rows;
+    if (name !== 'journal') ids[name] = r.ids;
+  });
+  return { ok: true, data: data, ids: ids, now: now };
 }
 
 function portal(tok) {
@@ -190,51 +218,91 @@ function cell(h, v) {
   return v;
 }
 
+/**
+ * Écritures groupées. Avant : une lecture + une écriture Google Sheets PAR ligne modifiée (très lent).
+ * Maintenant : chaque onglet est lu une fois, modifié en mémoire, puis réécrit en un minimum d'appels.
+ * La date « updated » est posée par le serveur (horloge fiable pour la synchro rapide).
+ * Une modification partielle (p:1) d'une ligne absente n'invente pas de ligne : elle est signalée (missing) et l'app renvoie la ligne complète.
+ */
 function bulk(ops) {
   const lock = LockService.getScriptLock();
-  lock.waitLock(30000);
+  lock.waitLock(45000);
   try {
     const ss = SpreadsheetApp.getActiveSpreadsheet();
-    const cache = {};
+    const now = new Date().toISOString();
+    const cache = {}, missing = [];
     function ctx(name) {
       if (cache[name]) return cache[name];
       if (!SCHEMA[name]) throw new Error('Onglet inconnu : ' + name);
       const sh = ensureSheet(ss, name);
-      const hdr = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0].map(String);
+      const lastCol = sh.getLastColumn();
+      const hdr = sh.getRange(1, 1, 1, lastCol).getValues()[0].map(String);
       const n = sh.getLastRow();
-      const ids = n > 1 ? sh.getRange(2, 1, n - 1, 1).getValues().map(function (r) { return String(r[0]); }) : [];
-      // base = nb de lignes déjà dans la Sheet ; pending = nouvelles lignes écrites en une fois à la fin
-      return (cache[name] = { sh: sh, hdr: hdr, ids: ids, base: ids.length, pending: [] });
+      // le journal n'est jamais modifié : on ne lit que ses id récents
+      const data = name === 'journal' ? [] : (n > 1 ? sh.getRange(2, 1, n - 1, lastCol).getValues() : []);
+      const idx = {};
+      data.forEach(function (r, i) { if (r[0] !== '') idx[String(r[0])] = i; });
+      return (cache[name] = { sh: sh, hdr: hdr, w: lastCol, data: data, idx: idx, base: data.length, last: n, dirty: {}, del: false, added: [] });
     }
     ops.forEach(function (op) {
       const c = ctx(op.sheet);
       if (op.action === 'upsert') {
         const row = op.row || {};
-        const i = c.ids.indexOf(String(row.id));
-        if (i >= 0 && i < c.base) {
-          const range = c.sh.getRange(i + 2, 1, 1, c.hdr.length);
-          const cur = range.getValues()[0];
-          range.setValues([c.hdr.map(function (h, k) { return (h in row) ? cell(h, row[h]) : cur[k]; })]);
-        } else if (i >= c.base) {
-          const arr = c.pending[i - c.base];
-          c.hdr.forEach(function (h, k) { if (h in row) arr[k] = cell(h, row[h]); });
+        if ('updated' in row || c.hdr.indexOf('updated') >= 0) row.updated = now;
+        const id = String(row.id);
+        if (op.sheet === 'journal') { c.added.push(c.hdr.map(function (h) { return cell(h, row[h]); })); return; }
+        const i = c.idx[id];
+        if (i !== undefined && c.data[i]) {
+          c.hdr.forEach(function (h, k) { if (h && (h in row)) c.data[i][k] = cell(h, row[h]); });
+          if (i < c.base) c.dirty[i] = true;
+        } else if (op.p) {
+          missing.push({ sheet: op.sheet, id: id });
         } else {
-          c.pending.push(c.hdr.map(function (h) { return cell(h, row[h]); }));
-          c.ids.push(String(row.id));
+          const arr = c.hdr.map(function (h) { return cell(h, row[h]); });
+          c.data.push(arr); c.idx[id] = c.data.length - 1;
         }
       } else if (op.action === 'delete') {
-        const j = c.ids.indexOf(String(op.id));
-        if (j >= 0 && j < c.base) { c.sh.deleteRow(j + 2); c.ids.splice(j, 1); c.base--; }
-        else if (j >= c.base) { c.pending.splice(j - c.base, 1); c.ids.splice(j, 1); }
+        if (op.sheet === 'journal') return;
+        const j = c.idx[String(op.id)];
+        if (j !== undefined && c.data[j]) { c.data[j] = null; c.del = true; delete c.idx[String(op.id)]; }
       }
     });
     Object.keys(cache).forEach(function (name) {
       const c = cache[name];
-      if (c.pending.length) c.sh.getRange(c.sh.getLastRow() + 1, 1, c.pending.length, c.hdr.length).setValues(c.pending);
+      if (name === 'journal') {
+        if (c.added.length) c.sh.getRange(c.last + 1, 1, c.added.length, c.w).setValues(c.added);
+        return;
+      }
+      if (c.del) {
+        // suppression : on réécrit le bloc compacté, puis on vide les lignes en trop
+        const keep = c.data.filter(function (r) { return r; }).map(function (r, i) { return reCell(c.hdr, r); });
+        if (keep.length) c.sh.getRange(2, 1, keep.length, c.w).setValues(keep);
+        const old = c.last - 1;
+        if (old > keep.length) c.sh.getRange(2 + keep.length, 1, old - keep.length, c.w).clearContent();
+        return;
+      }
+      // lignes existantes modifiées : regroupées en blocs contigus (1 écriture par bloc)
+      const rows = Object.keys(c.dirty).map(Number).sort(function (a, b) { return a - b; });
+      let k = 0;
+      while (k < rows.length) {
+        let a = rows[k], b = a;
+        while (k + 1 < rows.length && rows[k + 1] - b <= 8) { k++; b = rows[k]; }
+        const block = [];
+        for (let r = a; r <= b; r++) block.push(c.dirty[r] ? c.data[r] : reCell(c.hdr, c.data[r]));
+        c.sh.getRange(a + 2, 1, block.length, c.w).setValues(block);
+        k++;
+      }
+      // nouvelles lignes : ajoutées en une fois
+      if (c.data.length > c.base) c.sh.getRange(c.last + 1, 1, c.data.length - c.base, c.w).setValues(c.data.slice(c.base));
     });
     SpreadsheetApp.flush();
-    return ops.length;
+    return { n: ops.length, missing: missing };
   } finally {
     lock.releaseLock();
   }
+}
+
+/** Ligne relue puis réécrite telle quelle : on garde les textes du type 0612… en texte. */
+function reCell(hdr, r) {
+  return r.map(function (v, k) { return typeof v === 'string' ? cell(hdr[k], v) : v; });
 }
