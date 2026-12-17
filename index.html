@@ -577,6 +577,11 @@ html{background:var(--bg);-webkit-tap-highlight-color:transparent;touch-action:m
 }
 </style>
 <style>
+/* v29 — prélèvement par client, barre du haut */
+.sc-stats.v29{flex-basis:100%;order:3;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:4px}.sc-stats.v29>span{min-width:0;text-align:center}.sc-stats.v29 b{display:block;font-size:17px;line-height:1.2;white-space:nowrap}.sc-stats.v29 small{display:block;font-size:11px;line-height:1.2}
+@media (max-width:699px){.sc-stats.v29 .xl{display:none}}
+.lab-row.lab-cl{display:flex;align-items:center;justify-content:space-between;gap:12px}.lab-cl>span:first-child{min-width:0}.lab-cl i{flex:none;font-style:normal;font-weight:700;background:var(--ink);color:var(--bg);border-radius:999px;padding:10px 16px}.lab-row.lab-cl .pill{margin:0;flex:none}.lab-cl.ok{opacity:.7}
+.lab-chk{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px;margin:12px 0 6px}.lab-chk>div{background:var(--bg);border-radius:14px;padding:10px 14px}.lab-chk small{display:block;color:var(--muted);font-size:12px}.lab-chk b{display:block;font-size:26px;letter-spacing:-.02em;line-height:1.2}.lab-chk b.t{font-size:clamp(18px,5.6vw,26px);overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
 /* v27 — préparer par étiquette */
 @media (max-width:1300px){.pk-cols{grid-template-columns:1fr!important}}
 .u-go2{width:100%;margin-top:10px;border:1.5px solid color-mix(in srgb,var(--on-hero) 35%,transparent);background:transparent;color:var(--on-hero);border-radius:16px;padding:15px;font:inherit;font-weight:700;font-size:16px;cursor:pointer}
@@ -1808,7 +1813,7 @@ function phOpen(oid){const o=findO(oid);if(!o)return;PH.o=o;PH.shot=null;
    <div class="ph-bot" id="phRev" hidden><div class="ph-row"><button class="ph-b big" data-ph="retake">↺ Reprendre</button><button class="ph-b big ok" data-ph="keep">✓ Garder <span id="phKeepT"></span></button></div></div>`;
   el.classList.add('open');if(PH.stream){const v=$('#phV');v.srcObject=PH.stream;v.classList.toggle('mir',PH.facing==='user');v.play().catch(()=>{});phCaps()}else phCamStart()}
 function phClose(){const el=$('#phFull');if(el){el.classList.remove('open','rev');el.innerHTML=''}clearTimeout(PH.keepT);clearInterval(PH.cdT);PH.shot=null;if(!SC.on||SC.phase!=='pack')phCamStop()}
-function phCapture(){const v=$('#phV');if(!v||!v.videoWidth){photoPick(PH.o);phClose();return}
+function phCapture(){const v=$('#phV');if(v&&!v.videoWidth&&(PH.starting||PH.stream)){const m=$('#phMsg');if(m)m.textContent='Caméra en cours d’ouverture…';clearTimeout(PH.waitT);PH.waitT=setTimeout(()=>{if($('#phV')===v&&!PH.shot){if(v.videoWidth||PH.starting||PH.stream)phCapture()}},200);return}if(!v||!v.videoWidth){photoPick(PH.o);phClose();return}
   const data=stampPhoto(v,PH.o,PH.facing==='user');PH.shot=data;try{navigator.vibrate&&navigator.vibrate(30)}catch(e){}
   try{const A=window.AudioContext||window.webkitAudioContext;const ac=SC.ac||(SC.ac=new A());const n=ac.createBufferSource(),b=ac.createBuffer(1,ac.sampleRate*0.06,ac.sampleRate),d=b.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=(Math.random()*2-1)*(1-i/d.length)*.5;n.buffer=b;n.connect(ac.destination);n.start()}catch(e){}
   const im=$('#phShot');im.src=data;im.hidden=false;$('#phFull').classList.add('rev');$('#phBot').hidden=true;$('#phRev').hidden=false;
@@ -1837,11 +1842,26 @@ function makePicks(os){
 }
 /* Commandes terminées dans la session (mode bacs ou par étiquette) */
 const packedIds=()=>SC.etiq?[...SC.packed]:SC.orders.filter(id=>SC.packed.has(id));
+/* Barre du haut : temps passé / restant, colis et articles restants (les 2 modes) */
+function scLeft(){if(SC.etiq)return DB.commandes.filter(o=>o.statut==='a_preparer'&&!SC.packed.has(o.id));return SC.orders.filter(id=>!SC.packed.has(id)&&!SC.skipped.has(id)).map(findO).filter(Boolean)}
+/* Estimation en ms : rythme de la session dès 2 colis, sinon celui des sessions des 30 derniers jours */
+function scEta(left){const now=Date.now(),n=SC.packed.size,from=addDays(todayStr(),-30),hs=sessions().filter(x=>x.d>=from&&x.min>0&&x.cmd>0&&!x.manuel),hp=hs.filter(x=>x.pick!=null),sum=(l,f)=>l.reduce((a,x)=>a+f(x),0);
+  const picking=SC.phase==='pick'&&(!SC.etiq||SC.pcl),cur=picking?now-(SC.etiq?SC.pT0:SC.t0):0,prog=picking&&SC.picks.length?SC.done.size/SC.picks.length:0;
+  const pack=n>=2?(SC.etiq?now-SC.t0-SC.pickMs-cur:now-SC.tPick)/n:hs.length?sum(hs,x=>x.min-(x.pick||0))*60000/sum(hs,x=>x.cmd):null;
+  if(!left.length)return 0;if(pack==null)return null;
+  const todo=SC.etiq?(etiqCfg().mode==='client'?left.filter(o=>!isPrel(o)).length-(SC.pcl?SC.pOrd.length*prog:0):0):picking?left.length*(1-prog):0;
+  const done=SC.etiq?(SC.pickN||0)+(SC.pcl?SC.pOrd.length*prog:0):left.length*prog,ms=(SC.etiq?SC.pickMs:0)+cur;
+  const rp=done>0&&ms>20000?ms/done:hp.length?sum(hp,x=>x.pick)*60000/sum(hp,x=>x.cmd):null;
+  if(todo>0&&rp==null&&(picking||SC.phase==='home'))return null;
+  return pack*left.length+Math.max(0,todo)*(rp||0)}
+const etaTxt=ms=>{if(ms==null)return'—';const m=Math.ceil(ms/60000);return m<60?`${m} min`:`${Math.floor(m/60)} h ${String(m%60).padStart(2,'0')}`};
+function scStats(t,min){const left=scLeft(),n=SC.packed.size,c=(v,l,id)=>`<span><b${id?` id="${id}"`:''}>${v}</b><small>${l}</small></span>`,s=Math.floor((t-SC.t0)/1000);
+  return `<span class="sc-stats v29">${c(`${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`,'passé','scClock')}${c(etaTxt(scEta(left)),'restant ≈','scEta')}${SC.phase==='pick'?c(`${SC.done.size}/${SC.picks.length}`,'bacs'):c(n,n>1?'colis faits':'colis fait')}${c(left.length,left.length>1?'colis restants':'colis restant')}${c(num(left.reduce((a,o)=>a+qtyOf(o),0)),'articles rest.')}${n?`<span class="xl"><b>${Math.round(n/min*60)}</b><small>cdes/h</small></span><span class="xl"><b>${eur(packedIds().map(findO).filter(Boolean).reduce((a,o)=>a+(Number(o.montant)||0),0))}</b><small>générés</small></span>`:''}</span>`}
 const camPhase=()=>SC.phase==='pick'||SC.phase==='label';
 function scanStart(){
   const os=pickList();if(!os.length){toast('Rien à préparer');return}
   const picks=makePicks(os);
-  Object.assign(SC,{etiq:false,cur:null,unk:null,ask:null,refus:null,tPick:0,nEcart:0,confirm:null,chk:new Set(),help:false,typed:0,nobin:0,on:true,phase:'pick',orders:os.map(o=>o.id),picks,i:0,done:new Set(),packed:new Set(),skipped:new Set(),oi:0,t0:Date.now(),last:'',lastT:0,buf:'',bufT:0,msg:'',msgT:''});
+  Object.assign(SC,{etiq:false,pcl:null,cur:null,unk:null,ask:null,refus:null,tPick:0,nEcart:0,confirm:null,chk:new Set(),help:false,typed:0,nobin:0,on:true,phase:'pick',orders:os.map(o=>o.id),picks,i:0,done:new Set(),packed:new Set(),skipped:new Set(),oi:0,t0:Date.now(),last:'',lastT:0,buf:'',bufT:0,msg:'',msgT:''});
   try{const A=window.AudioContext||window.webkitAudioContext;SC.ac=SC.ac||new A();SC.ac.resume&&SC.ac.resume();const o=SC.ac.createOscillator(),g=SC.ac.createGain();g.gain.value=0;o.connect(g);g.connect(SC.ac.destination);o.start();o.stop(SC.ac.currentTime+.01)}catch(e){}
   SC.gun=LS.get('cs_scanmode','cam')==='gun';
   try{navigator.wakeLock&&navigator.wakeLock.request('screen').then(l=>SC.wake=l).catch(()=>{})}catch(e){}
@@ -1849,10 +1869,11 @@ function scanStart(){
 }
 function scanStop(silent){
   if(!SC.on)return;camStop();phClose();phCamStop();try{SC.wake&&SC.wake.release();SC.wake=null}catch(e){}SC.on=false;$('#scanui').classList.remove('open');$('#scanui').innerHTML='';document.body.style.overflow='';
-  const n=SC.packed.size,min=(Date.now()-SC.t0)/60000;
+  const n=SC.packed.size;let pk=0,ex=0;if(SC.etiq){pPause();const c=LS.get('cs_pick0',null);if(c&&c.d===todayStr())ex=c.ms;pk=SC.pickMs+ex;if(n)LS.set('cs_pick0',null);else if(pk)LS.set('cs_pick0',{d:todayStr(),ms:pk})}
+  const min=(Date.now()-SC.t0+ex)/60000;
   if(n){const art=packedIds().map(findO).filter(Boolean).reduce((a,o)=>a+qtyOf(o),0);
     const packed=packedIds().map(findO).filter(Boolean),rev=round2(packed.reduce((a,o)=>a+(Number(o.montant)||0),0)),revL=round2(packed.filter(o=>isLogi(client(o.client_id))).reduce((a,o)=>a+(Number(o.montant)||0),0)),byc={};packed.forEach(o=>byc[o.client_id]=(byc[o.client_id]||0)+1);
-    const t0=new Date(SC.t0),ss=sessions();ss.push({id:uid('ss'),d:todayStr(),h:String(t0.getHours()).padStart(2,'0')+':'+String(t0.getMinutes()).padStart(2,'0'),u:LS.get('cs_user',''),cmd:n,art,rev,revL,min:Math.max(1,Math.round(min*10)/10),pick:SC.tPick&&!SC.etiq?Math.round((SC.tPick-SC.t0)/6000)/10:null,tape:SC.typed||0,sansbac:SC.nobin||0,ecart:SC.nEcart||0,cl:byc,...(SC.etiq?{mode:'etiquette'}:{})});saveParam('sessions',JSON.stringify(ss.slice(-300)));
+    const t0=new Date(SC.t0),ss=sessions();ss.push({id:uid('ss'),d:todayStr(),h:String(t0.getHours()).padStart(2,'0')+':'+String(t0.getMinutes()).padStart(2,'0'),u:LS.get('cs_user',''),cmd:n,art,rev,revL,min:Math.max(1,Math.round(min*10)/10),pick:SC.etiq?(pk?Math.round(pk/6000)/10:null):SC.tPick?Math.round((SC.tPick-SC.t0)/6000)/10:null,tape:SC.typed||0,sansbac:SC.nobin||0,ecart:SC.nEcart||0,cl:byc,...(SC.etiq?{mode:'etiquette'}:{})});saveParam('sessions',JSON.stringify(ss.slice(-300)));
     if(!silent)toast(`${n} commande(s) en ${Math.max(1,Math.round(min))} min → ${Math.round(n/Math.max(min,1)*60)} cdes/h`)}
   render();
 }
@@ -1877,7 +1898,7 @@ function onScan(raw,src){if(SC.etiq)return onScanLab(raw,src);raw=fixLayout(raw)
   if(qq>=2){if(SC.confirm===idx){SC.done.add(idx);SC.confirm=null;feedback(true);scanMsg(`✓ ${code} ×${qq} prélevé`,true);advance();return}SC.confirm=idx;feedback(true);scanMsg(`✓ Bon bac — compte ×${qq} puis confirme`,true);scanDraw();return}
   SC.done.add(idx);SC.confirm=null;feedback(true);scanMsg(`✓ ${code} prélevé`,true);advance();
 }
-function advance(){const n=SC.picks.length;for(let k=0;k<n;k++){const j=(SC.i+k)%n;if(!SC.done.has(j)){SC.i=j;scanDraw();return}}SC.phase='pack';SC.tPick=Date.now();SC.oi=0;camStop();scanDraw();}
+function advance(){const n=SC.picks.length;for(let k=0;k<n;k++){const j=(SC.i+k)%n;if(!SC.done.has(j)){SC.i=j;scanDraw();return}}if(SC.pcl)return labPicked();SC.phase='pack';SC.tPick=Date.now();SC.oi=0;camStop();scanDraw();}
 function camStop(){if(SC.raf)cancelAnimationFrame(SC.raf);SC.raf=0;if(SC.stream){SC.stream.getTracks().forEach(t=>t.stop());SC.stream=null}}
 async function camStart(){
   if(SC.etiq)return labCam();
@@ -1902,9 +1923,10 @@ async function camStart(){
 function scanDraw(){
   const ui=$('#scanui');if(!SC.on)return;const t=Date.now(),min=Math.max(.1,(t-SC.t0)/60000);
   const nPick=SC.picks.length,nDone=SC.done.size,nOrd=SC.orders.length,nPack=SC.packed.size;
-  const top=`<div class="sc-top"><b>${SC.etiq?'📦 Par étiquette':`⚡ ${SC.phase==='pick'?'Cueillette':'Emballage'}`}</b>${camPhase()?`<button class="btn sm ghost" data-sc="mode" title="Changer de mode">${SC.gun?'📷 Caméra':'🔫 Douchette'}</button>`:''}<span class="sp"><button class="btn sm" data-sc="close">Terminer</button></span><span class="sc-stats"><span><b id="scClock">${Math.floor(min)}:${String(Math.floor((t-SC.t0)/1000)%60).padStart(2,'0')}</b></span><span><b>${SC.etiq?nPack:SC.phase==='pick'?`${nDone}/${nPick}`:`${nPack}/${nOrd}`}</b> ${SC.phase==='pick'&&!SC.etiq?'bacs':'colis'}</span>${nPack?`<span><b>${Math.round(nPack/min*60)}</b> cdes/h</span><span><b>${eur(packedIds().map(findO).filter(Boolean).reduce((a,o)=>a+(Number(o.montant)||0),0))}</b> générés</span>`:''}</span></div>`;
+  const top=`<div class="sc-top"><b>${SC.etiq?(SC.phase==='home'||SC.pcl?'🧺 Prélèvement':'📦 Étiquettes'):`⚡ ${SC.phase==='pick'?'Cueillette':'Emballage'}`}</b>${camPhase()?`<button class="btn sm ghost" data-sc="mode" title="Changer de mode">${SC.gun?'📷 Caméra':'🔫 Douchette'}</button>`:''}<span class="sp"><button class="btn sm" data-sc="close">Terminer</button></span>${scStats(t,min)}</div>`;
   let body='';
   if(SC.etiq&&SC.ask)body=labAsk();
+  else if(SC.phase==='home')body=labHome();
   else if(SC.phase==='label')body=labBody();
   else if(SC.phase==='pick'){
     const cur=SC.picks[SC.i],rest=SC.picks.map((x,j)=>({x,j})).filter(o=>!SC.done.has(o.j)&&o.j!==SC.i);
@@ -1917,16 +1939,16 @@ function scanDraw(){
         <div style="display:flex;justify-content:space-between;gap:8px;margin-top:10px"><button class="btn ghost sm" data-sc="skip">Passer ce bac</button>${cur.bin?'<button class="btn ghost sm" data-sc="help">Le scan ne marche pas ?</button>':''}</div></div>
       ${rest.length?`<div><div class="small muted" style="margin-bottom:6px">Ensuite</div><div class="sc-next">${rest.slice(0,12).map(o=>pill(`${o.x.bin||'—'} · ${o.x.items.reduce((a,i)=>a+i.q,0)} art.`,'')).join('')}${rest.length>12?pill('+'+(rest.length-12),''):''}</div></div>`:''}
       <form id="scManual" style="display:${SC.help?'flex':'none'};gap:6px" autocomplete="off"><input name="c" placeholder="Tape le code écrit sur l’étiquette (ex. B1)" autocapitalize="characters" style="flex:1;padding:12px;border-radius:10px;border:1px solid var(--line);background:var(--panel2);font-size:16px"><button class="btn primary">Vérifier</button></form>
-      ${SC.etiq?'<button class="btn ghost" style="justify-content:center;padding:14px" data-sc="labstash">Mettre de côté, scanner une autre étiquette</button>':''}
+      ${SC.pcl?'<button class="btn ghost" style="justify-content:center;padding:14px" data-sc="labhome">← Retour aux clients</button>':SC.etiq?'<button class="btn ghost" style="justify-content:center;padding:14px" data-sc="labstash">Mettre de côté, scanner une autre étiquette</button>':''}
     </div>`;
   }else{
     const ids=SC.orders.filter(id=>!SC.packed.has(id)&&!SC.skipped.has(id)),o=findO(ids[0]);
     if(!o){body=`<div class="sc-body" style="justify-content:center;align-items:center;text-align:center"><div style="font-size:64px">🎉</div><h2 style="margin:0">Session terminée</h2><p class="small" style="margin:0">Contrôle final : il ne doit <b>rien</b> te rester en main. S’il reste un produit, une commande a été mal préparée.</p><p class="muted">${nPack} colis en ${Math.round(min)} min · <b style="color:var(--ink)">${Math.round(nPack/min*60)} commandes/heure</b></p>${SC.typed||SC.nobin?`<p class="muted small">${SC.typed?`${SC.typed} code(s) tapé(s) à la main`:''}${SC.typed&&SC.nobin?' · ':''}${SC.nobin?`${SC.nobin} produit(s) sans bac`:''}</p>`:''}${SC.skipped.size?`<p class="muted small">${SC.skipped.size} commande(s) passée(s), toujours à préparer.</p>`:''}<button class="btn primary sc-big" style="max-width:360px" data-sc="close">Fermer</button></div>`}
-    else{const c=client(o.client_id);body=`<div class="sc-body">${SC.etiq?`<div class="sc-msg ${SC.msgT}" id="scMsg">${h(SC.msg)}</div>`:`<div class="sc-bar"><i style="width:${nPack/nOrd*100}%"></i></div>`}
-      <div class="sc-order"><div class="lbl small muted" style="font-weight:700;text-transform:uppercase;letter-spacing:.08em">Colis ${SC.etiq?nPack+1:`${nPack+SC.skipped.size+1} / ${nOrd}`}</div><h2>${h(o.numero)}</h2><div class="muted">${h(cname(o.client_id))}${o.destinataire?' · '+h(o.destinataire):''}</div><div class="small" style="margin-top:4px">Vérifie : <b>${qtyOf(o)} article(s)</b> dans ce colis</div>
-        ${o.lignes.length?'':'<div class="sc-warn">Aucun article connu dans cette commande : vérifie-la avant d’expédier.</div>'}${o.lignes.map(l=>`<div class="sc-item"><span class="q">×${l.q}</span><span class="nm"><b>${h(pname(l.p))}</b>${SC.etiq?labLine(l):''}</span></div>`).join('')}${embItems().length?`<div class="sc-emb"><div class="small muted" style="font-weight:700;margin:6px 0">📦 Emballage utilisé (facturé au client)</div><div class="emb-grid">${embItems().map(p=>{const n=(o.emb||[]).find(e=>e.p===p.id)?.q||0;return `<button class="emb-b ${n?'on':''}" data-act="scEmb" data-id="${o.id}" data-p="${p.id}" data-q="1"><b>${h(p.nom)}</b><span>${eur(p.prix)}</span>${n?`<i>×${n}</i>`:''}</button>`}).join('')}${(o.emb||[]).length?`<button class="emb-b" data-act="scEmb" data-id="${o.id}" data-p="${o.emb[o.emb.length-1].p}" data-q="-1"><b>↺ Annuler</b><span>le dernier</span></button>`:''}</div></div>`:''}${o.ups?`<div class="sc-item"><span class="q">★</span><span class="nm"><b>${o.ups} upsell</b></span></div>`:''}</div>
+    else{const c=client(o.client_id),phB=photoCfg().mode==='off'?'':`<div class="sc-ph">${(o.photos||[]).length?`<div class="small" style="font-weight:700;color:var(--ok)">✓ ${o.photos.length} photo(s) prise(s)</div>${photoThumbs(o)}`:`<div class="small" style="font-weight:700">${photoCfg().mode==='oblig'?'📸 Photo obligatoire avant de fermer':'📸 Photo du colis (conseillée)'}</div>${SC.etiq?'':'<div class="small muted">Colis ouvert, tous les articles visibles avec le n° de commande.</div>'}`}<div style="display:flex;gap:8px;margin-top:8px"><button class="btn ${(o.photos||[]).length?'':'primary'} sc-big" data-sc="shoot" data-id="${o.id}" style="flex:1">📸 ${(o.photos||[]).length?'Autre photo':'Prendre la photo'}</button><button class="btn ghost" data-sc="pickph" data-id="${o.id}" title="Choisir une photo">🖼</button></div></div>`;body=`<div class="sc-body">${SC.etiq?`<div class="sc-msg ${SC.msgT}" id="scMsg">${h(SC.msg)}</div>${phB}`:`<div class="sc-bar"><i style="width:${nPack/nOrd*100}%"></i></div>`}
+      <div class="sc-order"><div class="lbl small muted" style="font-weight:700;text-transform:uppercase;letter-spacing:.08em">Colis ${SC.etiq?nPack+1:`${nPack+SC.skipped.size+1} / ${nOrd}`}</div><h2>${h(o.numero)}</h2><div class="muted">${h(cname(o.client_id))}${o.destinataire?' · '+h(o.destinataire):''}</div>${SC.etiq?labCheck(o):`<div class="small" style="margin-top:4px">Vérifie : <b>${qtyOf(o)} article(s)</b> dans ce colis</div>`}
+        ${o.lignes.length?'':'<div class="sc-warn">Aucun article connu dans cette commande : vérifie-la avant d’expédier.</div>'}${o.lignes.map(l=>`<div class="sc-item"><span class="q">×${l.q}</span><span class="nm"><b>${h(pname(l.p))}</b>${SC.etiq&&!(etiqCfg().mode==='client'&&isPrel(o))?labLine(l):''}</span></div>`).join('')}${embItems().length?`<div class="sc-emb"><div class="small muted" style="font-weight:700;margin:6px 0">📦 Emballage utilisé (facturé au client)</div><div class="emb-grid">${embItems().map(p=>{const n=(o.emb||[]).find(e=>e.p===p.id)?.q||0;return `<button class="emb-b ${n?'on':''}" data-act="scEmb" data-id="${o.id}" data-p="${p.id}" data-q="1"><b>${h(p.nom)}</b><span>${eur(p.prix)}</span>${n?`<i>×${n}</i>`:''}</button>`}).join('')}${(o.emb||[]).length?`<button class="emb-b" data-act="scEmb" data-id="${o.id}" data-p="${o.emb[o.emb.length-1].p}" data-q="-1"><b>↺ Annuler</b><span>le dernier</span></button>`:''}</div></div>`:''}${o.ups?`<div class="sc-item"><span class="q">★</span><span class="nm"><b>${o.ups} upsell</b></span></div>`:''}</div>
       ${c?`<div class="sc-cons"><div class="sc-cons-h">📋 Consignes ${h(c.nom)} <span class="small muted">· touche chaque étape quand c’est fait</span></div>${stepsHtml(c,o,false,true)}</div>`:''}
-      ${photoCfg().mode==='off'?'':`<div class="sc-ph">${(o.photos||[]).length?`<div class="small" style="font-weight:700;color:var(--ok)">✓ ${o.photos.length} photo(s) prise(s)</div>${photoThumbs(o)}`:`<div class="small" style="font-weight:700">${photoCfg().mode==='oblig'?'📸 Photo obligatoire avant de fermer':'📸 Photo du colis (conseillée)'}</div><div class="small muted">Colis ouvert, tous les articles visibles avec le n° de commande.</div>`}<div style="display:flex;gap:8px;margin-top:8px"><button class="btn ${(o.photos||[]).length?'':'primary'} sc-big" data-sc="shoot" data-id="${o.id}" style="flex:1">📸 ${(o.photos||[]).length?'Autre photo':'Prendre la photo'}</button><button class="btn ghost" data-sc="pickph" data-id="${o.id}" title="Choisir une photo">🖼</button></div></div>`}
+      ${SC.etiq?'':phB}
       ${(()=>{const n=c?packSteps(c,o).filter(x=>!x.off).length:0,d=n?packSteps(c,o).filter((x,i)=>!x.off&&SC.chk&&SC.chk.has(`${o.id}:${i}`)).length:0;const needPh=photoCfg().mode==='oblig'&&!(o.photos||[]).length;return `<button class="btn primary sc-big" data-sc="packed" data-id="${o.id}" ${needPh?'disabled title="Prends d’abord la photo"':''}>${n&&d<n?`Colis prêt (${d}/${n} étapes) · Expédiée ✓`:'Colis prêt · Expédiée ✓'}</button>`})()}
       ${SC.etiq?'<button class="btn ghost" style="justify-content:center;padding:14px" data-sc="labstash">Mettre de côté, scanner une autre étiquette</button>':`<button class="btn ghost" data-sc="skipOrder" data-id="${o.id}">Passer cette commande</button>`}</div>`}
   }
@@ -1941,7 +1963,7 @@ function scanDraw(){
   if(camPhase()){const v=$('#scVideo');if(SC.stream&&v&&v.srcObject!==SC.stream){v.srcObject=SC.stream;v.play().catch(()=>{});$('#scOff').style.display='none'}
     if($('#scManual'))$('#scManual').onsubmit=e=>{e.preventDefault();const c=e.target.elements.c.value;e.target.elements.c.value='';SC.typed=(SC.typed||0)+1;onScan(c,'main')}}
 }
-setInterval(()=>{if(SC.on){const el=$('#scClock');if(el){const s=Math.floor((Date.now()-SC.t0)/1000);el.textContent=`${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`}}},1000);
+setInterval(()=>{if(SC.on){const el=$('#scClock');if(el){const s=Math.floor((Date.now()-SC.t0)/1000);el.textContent=`${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`;const e=$('#scEta');if(e&&s%5===0)e.textContent=etaTxt(scEta(scLeft()))}}},1000);
 document.addEventListener('click',e=>{const b=e.target.closest('[data-sc]');if(!b||!SC.on)return;e.preventDefault();const a=b.dataset.sc;
   if(SC.etiq&&labClick(a,b))return;
   if(a==='close'){if(SC.phase==='pick'&&SC.done.size&&!confirm('Arrêter la session ? Les commandes restent à préparer.'))return;scanStop()}
@@ -1969,7 +1991,7 @@ document.addEventListener('keydown',e=>{if(!SC.on||(SC.phase!=='pick'&&!SC.etiq)
 /* ============ Préparer par étiquette (v27) ============
    Même moteur que le mode scan (SC, bacs, emballage, photo), mais 1 commande à la fois, ouverte par son étiquette d'envoi.
    SC.etiq=true · phases : label (attente) → pick (bacs) → pack (emballage) → label */
-function etiqCfg(){const r=DB.parametres.find(x=>x.id==='etiquette');let g=null;try{g=r&&r.valeur?JSON.parse(r.valeur):null}catch(e){}return Object.assign({bins:true},g||{})}
+function etiqCfg(){const r=DB.parametres.find(x=>x.id==='etiquette');let g=null;try{g=r&&r.valeur?JSON.parse(r.valeur):null}catch(e){}g=g||{};return{mode:g.mode||(g.bins===false?'off':'client')}}
 const labOpen=o=>['a_preparer','preparee'].includes(o.statut);
 const labReady=()=>DB.commandes.some(labOpen);
 /* Code normalisé : majuscules, sans espaces ni caractères invisibles, sans ponctuation au début et à la fin */
@@ -1987,11 +2009,31 @@ function labMatch(raw){const vs=labVariants(raw),all=DB.commandes;
   const tests=[(k,v)=>k.s.includes(v),(k,v)=>k.e.includes(v),(k,v)=>k.n===v,(k,v)=>k.l.some(x=>v.includes(x))];
   for(const t of tests)for(const v of vs){const l=all.filter(o=>t(labKeys(o),v));if(l.length)return{code:v,list:l}}
   return{code:vs[0]||'',list:[]}}
+/* Prélèvement par client : les commandes prélevées sont notées dans parametres « prelev_<client> » (partagé entre appareils) */
+function prelIds(cid){const r=DB.parametres.find(x=>x.id==='prelev_'+cid);try{return r&&r.valeur?JSON.parse(r.valeur):[]}catch(e){return[]}}
+const isPrel=o=>prelIds(o.client_id).includes(o.id);
+const pPause=()=>{if(SC.pT0)SC.pickMs+=Date.now()-SC.pT0;SC.pT0=0};
+function prelClients(){const m={};DB.commandes.forEach(o=>{if(o.statut!=='a_preparer'||SC.packed.has(o.id))return;(m[o.client_id]||(m[o.client_id]={id:o.client_id,all:[],todo:[]})).all.push(o)});
+  return Object.values(m).map(x=>{const s=new Set(prelIds(x.id));x.todo=x.all.filter(o=>!s.has(o.id));return x}).sort((a,b)=>!a.todo.length-!b.todo.length||b.todo.length-a.todo.length||cname(a.id).localeCompare(cname(b.id),'fr'))}
+function labHomeGo(){if(SC.pcl){SC.prog['c:'+SC.pcl]={ord:SC.pOrd,picks:SC.picks,done:SC.done,i:SC.i};pPause()}labWait();SC.pcl=null;SC.phase='home';camStop();phCamStop();scanDraw()}
+function labPick(cid,again){const x=prelClients().find(x=>x.id===cid);if(!x)return;const os=again?x.all:x.todo,ids=os.map(o=>o.id),p=SC.prog['c:'+cid];
+  labWait();SC.msg='';SC.last='';SC.pcl=cid;SC.pOrd=ids;SC.pT0=Date.now();SC.phase='pick';
+  if(p&&!again&&p.ord.join()===ids.join())Object.assign(SC,{picks:p.picks,done:p.done,i:p.i});else SC.picks=makePicks(os);
+  if(!SC.picks.length)return labPicked();scanDraw();if(!SC.gun)camStart()}
+function labPicked(){const cid=SC.pcl,keep=new Set(DB.commandes.filter(o=>o.client_id===cid&&o.statut==='a_preparer').map(o=>o.id));SC.pickN+=SC.pOrd.length;
+  saveParam('prelev_'+cid,JSON.stringify([...new Set([...prelIds(cid),...SC.pOrd])].filter(id=>keep.has(id))));labHomeGo();delete SC.prog['c:'+cid];scanMsg(`✓ ${cname(cid)} : tout est prélevé`,true)}
+function labHome(){const l=prelClients(),left=l.filter(x=>x.todo.length),q=os=>num(os.reduce((a,o)=>a+qtyOf(o),0));
+  return `<div class="sc-body"><div class="sc-msg ${SC.msgT}" id="scMsg">${h(SC.msg)}</div><div><h2 style="margin:0 0 4px">1. Prélève par client</h2><p class="muted" style="margin:0">Prends tous les produits d’un client en une fois. Ensuite, scanne les étiquettes dans n’importe quel ordre.</p></div>
+    <div class="lab-list">${l.map(x=>`<button class="lab-row lab-cl ${x.todo.length?'':'ok'}" data-sc="labcl" data-id="${h(x.id)}"><span><b>${h(cname(x.id))}</b><small>${x.todo.length?`${x.todo.length} commande${x.todo.length>1?'s':''} · ${q(x.todo)} article${qtySum(x.todo)>1?'s':''}${x.todo.length<x.all.length?` · ${x.all.length-x.todo.length} déjà prélevée(s)`:''}`:`${x.all.length} commande${x.all.length>1?'s':''} à préparer`}</small></span>${x.todo.length?`<i>${SC.prog['c:'+x.id]?'Reprendre':'Prélever'} →</i>`:pill('✓ prélevé','ok')}</button>`).join('')||'<p class="muted" style="text-align:center">Plus rien à prélever.</p>'}</div>
+    <button class="btn ${left.length?'':'primary'} sc-big" data-sc="labscan">2. Scanner les étiquettes →</button></div>`}
+const qtySum=os=>os.reduce((a,o)=>a+qtyOf(o),0);
+/* À contrôler avant de fermer : quantité et n° de suivi */
+function labCheck(o){const code=SC.codes[o.id],n=qtyOf(o);return `<div class="lab-chk"><div><small>Articles</small><b>${n}</b></div><div><small>N° de suivi${o.suivi&&o.transporteur?' · '+h(o.transporteur):''}</small><b class="t">${o.suivi?h(o.suivi):'Non renseigné'}</b>${!o.suivi&&code?`<small class="lab-code">Scanné : ${h(code.slice(0,60))}</small>`:''}</div></div>${etiqCfg().mode==='client'&&o.statut==='a_preparer'&&o.lignes.length&&!isPrel(o)?'<div class="sc-warn">Commande pas encore prélevée : prends les articles dans les bacs indiqués.</div>':''}`}
 function labStart(){
   if(!labReady()){toast('Aucune commande à préparer');return}
-  Object.assign(SC,{etiq:true,cur:null,unk:null,ask:null,refus:null,prog:{},lastDone:null,lastDoneT:0,seen:null,torch:false,zoomed:false,tPick:0,nEcart:0,confirm:null,chk:new Set(),help:false,typed:0,nobin:0,on:true,phase:'label',orders:[],picks:[],i:0,done:new Set(),packed:new Set(),skipped:new Set(),oi:0,t0:Date.now(),last:'',lastT:0,buf:'',bufT:0,msg:'',msgT:''});
+  Object.assign(SC,{etiq:true,pcl:null,pOrd:[],pT0:0,pickMs:0,pickN:0,codes:{},cur:null,unk:null,ask:null,refus:null,prog:{},lastDone:null,lastDoneT:0,seen:null,torch:false,zoomed:false,tPick:0,nEcart:0,confirm:null,chk:new Set(),help:false,typed:0,nobin:0,on:true,phase:'label',orders:[],picks:[],i:0,done:new Set(),packed:new Set(),skipped:new Set(),oi:0,t0:Date.now(),last:'',lastT:0,buf:'',bufT:0,msg:'',msgT:''});
   try{const A=window.AudioContext||window.webkitAudioContext;SC.ac=SC.ac||new A();SC.ac.resume&&SC.ac.resume()}catch(e){}
-  SC.gun=LS.get('cs_scanmode','cam')==='gun';
+  SC.gun=LS.get('cs_scanmode','cam')==='gun';if(etiqCfg().mode==='client'&&prelClients().some(x=>x.todo.length))SC.phase='home';
   try{navigator.wakeLock&&navigator.wakeLock.request('screen').then(l=>SC.wake=l).catch(()=>{})}catch(e){}
   $('#scanui').classList.add('open');document.body.style.overflow='hidden';scanDraw();if(!SC.gun)camStart();
 }
@@ -2000,10 +2042,10 @@ function labWait(){if(SC.cur&&!SC.packed.has(SC.cur))SC.prog[SC.cur]={picks:SC.p
   SC.cur=null;SC.orders=[];SC.picks=[];SC.done=new Set();SC.i=0;SC.confirm=null;SC.help=false;SC.unk=null;SC.ask=null;SC.refus=null;SC.seen=null;SC.phase='label'}
 function labGo(o){if(SC.cur===o.id)return;labWait();const p=SC.prog[o.id];SC.cur=o.id;SC.orders=[o.id];SC.last='';
   if(p)Object.assign(SC,{picks:p.picks,done:p.done,i:p.i,phase:p.phase});
-  else{SC.picks=makePicks([o]);SC.phase=etiqCfg().bins&&o.statut!=='preparee'&&SC.picks.length?'pick':'pack'}
+  else{SC.picks=makePicks([o]);SC.phase=etiqCfg().mode==='bacs'&&o.statut!=='preparee'&&SC.picks.length?'pick':'pack'}
   feedback(true);scanMsg(p?'✓ Commande reprise où tu en étais':'✓ Étiquette reconnue',true);
   if(SC.phase==='pack')camStop();else phCamStop();scanDraw();if(SC.phase==='pick'&&!SC.gun)camStart();const b=$('#scPane .sc-body');if(b)b.scrollTop=0}
-function labDone(o){delete SC.prog[o.id];labWait();SC.lastDone=o.id;SC.lastDoneT=Date.now();phCamStop();scanMsg(`✓ ${o.numero} expédiée`,true);scanDraw();if(!SC.gun)camStart()}
+function labDone(o){delete SC.prog[o.id];labWait();SC.lastDone=o.id;SC.lastDoneT=Date.now();if(!SC.gun)phCamStop();scanMsg(`✓ ${o.numero} expédiée`,true);scanDraw();if(!SC.gun)camStart()}
 function labRefuse(t,x){feedback(false);if(SC.cur){scanMsg('✗ '+t+(x?' — '+x:''),false);return}SC.unk=null;SC.refus={t,x};SC.msg='';scanDraw()}
 /* Ouvre (ou refuse) une commande trouvée */
 function labOpenO(o,src){
@@ -2020,14 +2062,15 @@ function onScanLab(raw,src){
   if(SC.ask){if(src!=='cam')feedback(false);return}
   const now=Date.now(),isBin=/^CS:BIN:/i.test(raw),bin=binKey(raw);
   if(src==='cam'){if(raw===SC.last&&now-SC.lastT<1500){SC.lastT=now;return}SC.last=raw;SC.lastT=now}
-  if(SC.phase==='pick'){const idx=SC.picks.findIndex(x=>x.bin&&x.bin===bin);if(isBin||idx>=0)return labBin(bin,idx)}
+  if(SC.phase==='home'){if(isBin){feedback(false);scanMsg('Choisis d’abord le client à prélever',false);return}SC.phase='label';SC.msg='';scanDraw();if(!SC.gun)camStart()}
+  if(SC.phase==='pick'){const idx=SC.picks.findIndex(x=>x.bin&&x.bin===bin);if(isBin||idx>=0)return labBin(bin,idx);if(SC.pcl){feedback(false);scanMsg('✗ Pas un bac de ce client — termine d’abord le prélèvement',false);return}}
   else if(isBin){feedback(false);scanMsg(SC.phase==='label'?'✗ C’est un bac : scanne d’abord l’étiquette d’envoi':'Bacs déjà terminés pour ce colis',false);return}
-  const m=labMatch(raw);if(!m.code)return;
+  const m=labMatch(raw);if(!m.code)return;m.list.forEach(o=>SC.codes[o.id]=m.code);
   if(m.list.length>1){if(SC.cur&&m.list.some(o=>o.id===SC.cur))return labOpenO(findO(SC.cur),src);SC.ask={t:'choix',ids:m.list.map(o=>o.id)};feedback(true);scanDraw();return}
   if(m.list.length)return labOpenO(m.list[0],src);
   labUnknown(m.code)}
 function labBin(bin,idx){
-  if(idx<0){feedback(false);scanMsg(`✗ ${bin} : ce bac n’est pas dans la commande`,false);return}
+  if(idx<0){feedback(false);scanMsg(`✗ ${bin} : ce bac n’est pas dans ${SC.pcl?'ce prélèvement':'la commande'}`,false);return}
   if(SC.done.has(idx)){feedback(false);scanMsg(`Bac ${bin} déjà prélevé`,false);return}
   const q=SC.picks[idx].items.reduce((a,i)=>a+i.q,0);SC.i=idx;
   if(q>=2&&SC.confirm!==idx){SC.confirm=idx;feedback(true);scanMsg(`✓ Bon bac — compte ×${q} puis confirme`,true);scanDraw();return}
@@ -2048,6 +2091,7 @@ function labSeen(codes){
   codes=codes.filter(Boolean);if(!codes.length||SC.ask||!camPhase())return;
   const bins=codes.filter(c=>/^CS:BIN:/i.test(c));
   if(SC.phase==='pick'&&bins.length){const w=bins.find(c=>SC.picks.some((x,j)=>x.bin===binKey(c)&&!SC.done.has(j)));onScan(w||bins[0],'cam');return}
+  if(SC.pcl)return;
   const hits=codes.map(c=>({c,m:labMatch(c)})).filter(x=>x.m.list.length),ids=new Set(hits.flatMap(x=>x.m.list.map(o=>o.id)));
   if(hits.length){SC.seen=null;const one=hits.find(x=>x.m.list.length===1);
     if(ids.size>1&&hits.filter(x=>x.m.list.length===1).some(x=>x.m.list[0].id!==one.m.list[0].id)){if(Date.now()-(SC.multiT||0)>2500){SC.multiT=Date.now();feedback(false);scanMsg('✗ Plusieurs étiquettes visibles : n’en montre qu’une',false)}return}
@@ -2078,7 +2122,7 @@ function labCamUi(){
 /* --- Écrans --- */
 const labWho=o=>`${h(cname(o.client_id))}${o.destinataire?' · '+h(o.destinataire):''}`;
 function labLine(l){const p=prod(l.p),a=pickLots(l.p,l.q);return `<span style="margin-top:4px;display:flex;gap:4px;flex-wrap:wrap">${pill(p&&p.emplacement?'Bac '+p.emplacement:'Sans bac',p&&p.emplacement?'info':'warn')}${a?a.lots.map(x=>pill(`${x.take} × ${lotLabel(x)}`,x.sans?'':x.etat==='proche'?'warn':'accent')).join('')+(a.manque>0?pill(`${a.manque} sans lot valide`,'bad'):''):''}</span>`}
-function labHead(){const o=findO(SC.cur);if(!o)return'';return `<div class="lab-head"><h2>${h(o.numero)}</h2><div class="muted small">${labWho(o)}</div>
+function labHead(){if(SC.pcl){const os=SC.pOrd.map(findO).filter(Boolean);return `<div class="lab-head"><h2>${h(cname(SC.pcl))}</h2><div class="muted small">${os.length} commande${os.length>1?'s':''} · ${num(qtySum(os))} article${qtySum(os)>1?'s':''} à prélever</div></div>`}const o=findO(SC.cur);if(!o)return'';return `<div class="lab-head"><h2>${h(o.numero)}</h2><div class="muted small">${labWho(o)}</div>
   ${SC.picks.length>1?SC.picks.map((x,j)=>x.items.map(i=>`<div class="it ${SC.done.has(j)?'ok':''}"><b>×${i.q}</b><span>${h(pname(i.p))}</span>${pill(SC.done.has(j)?'✓ pris':x.bin?'Bac '+x.bin:'Sans bac',SC.done.has(j)?'ok':j===SC.i?'accent':'')}</div>`).join('')).join(''):''}</div>`}
 function labRows(q){const f=normTxt(q).trim(),f2=f.replace(/[#\s]/g,'');const l=DB.commandes.filter(o=>o.statut==='a_preparer'&&!SC.packed.has(o.id)&&(!f||normTxt([o.numero,cname(o.client_id),o.destinataire].join(' ')).includes(f)||(f2&&normNum(o.numero).includes(f2)))).map(o=>({o,x:!!(String(o.suivi||'').trim()||o.etiquette)})).sort((a,b)=>a.x-b.x||a.o.date.localeCompare(b.o.date)||String(a.o.numero).localeCompare(String(b.o.numero),'fr',{numeric:true}));
   return l.length?l.slice(0,60).map(({o,x})=>`<button class="lab-row" data-sc="labpick" data-id="${o.id}"><b>${h(o.destinataire||o.numero)}</b><small>${h(o.numero)} · ${h(cname(o.client_id))} · ${h(lignesTxt(o,3))}</small>${x?pill('a déjà une étiquette',''):''}</button>`).join('')+(l.length>60?`<p class="muted small" style="text-align:center">${l.length-60} autre(s) : précise la recherche.</p>`:''):'<p class="muted" style="text-align:center">Aucune commande à préparer ne correspond.</p>'}
@@ -2089,7 +2133,7 @@ function labBody(){
   const left=DB.commandes.filter(o=>o.statut==='a_preparer').length;
   return `<div class="sc-body"><div class="sc-msg ${SC.msgT}" id="scMsg">${h(SC.msg)}</div>${SC.refus?`<div class="lab-bad"><b>${h(SC.refus.t)}</b><span>${h(SC.refus.x||'')}</span></div>`:''}
     <div class="lab-wait"><h2>${SC.packed.size?'Scanne l’étiquette suivante':'Scanne l’étiquette d’envoi'}</h2><p class="muted">Colissimo, GLS, Mondial Relay…${SC.gun?'':' Cadre toute la zone des codes.'}</p><p class="small muted">${left} commande${left>1?'s':''} à préparer</p></div>
-    <button class="btn" style="justify-content:center;padding:16px;font-size:16px" data-sc="help">⌨ Taper le code</button>
+    <button class="btn" style="justify-content:center;padding:16px;font-size:16px" data-sc="help">⌨ Taper le code</button>${etiqCfg().mode==='client'?'<button class="btn ghost" style="justify-content:center;padding:14px" data-sc="labhome">🧺 Prélever un client</button>':''}
     <form id="scManual" style="display:${SC.help?'flex':'none'};gap:6px" autocomplete="off"><input name="c" placeholder="N° de suivi ou de commande" autocapitalize="characters" style="flex:1;min-width:0;padding:12px;border-radius:10px;border:1px solid var(--line);background:var(--panel2);color:var(--ink);font-size:16px"><button class="btn primary">Ouvrir</button></form></div>`}
 function labAsk(){const A=SC.ask;
   if(A.t==='choix')return `<div class="sc-body"><h2 style="margin:0">Plusieurs commandes pour cette étiquette</h2><p style="margin:0">Laquelle prépares-tu ?</p><div class="lab-list">${A.ids.map(findO).filter(Boolean).map(o=>`<button class="lab-row" data-sc="labchoose" data-id="${o.id}"><b>${h(o.numero)}</b><small>${labWho(o)} · ${h(lignesTxt(o,3))}</small>${pill(ST[o.statut][0],ST[o.statut][1])}</button>`).join('')}</div><button class="btn ghost" style="justify-content:center;padding:14px" data-sc="labno">Annuler</button></div>`;
@@ -2099,13 +2143,17 @@ function labAsk(){const A=SC.ask;
 /* Clics propres à ce mode ; renvoie true si traité */
 function labClick(a,b){
   const back=()=>{scanDraw();if(!SC.gun)camStart()};
+  if(a==='labhome'){labHomeGo();return true}
+  if(a==='labscan'){labWait();SC.msg='';back();return true}
+  if(a==='labcl'){const x=prelClients().find(x=>x.id===b.dataset.id);if(!x)return true;if(!x.todo.length&&!confirm(`${cname(x.id)} est déjà prélevé. Recommencer le prélèvement ?`))return true;labPick(x.id,!x.todo.length);return true}
+  if(a==='close'&&SC.pcl&&SC.done.size&&!confirm('Arrêter ? Ce prélèvement n’est pas terminé : il sera à refaire.'))return true;
   if(a==='close'){if(SC.cur&&!confirm(`Arrêter la session ? La commande ${findO(SC.cur)?.numero||''} reste à préparer.`))return true;$('#scanui').classList.remove('etiq','picking');scanStop();return true}
   if(a==='labstash'){labWait();phCamStop();scanMsg('Commande mise de côté : elle reste à préparer',true);back();return true}
   if(a==='labno'){SC.ask=null;SC.last='';back();return true}
   if(a==='labyes'){const o=findO(SC.ask.id);SC.ask=null;if(o)labGo(o);return true}
   if(a==='labchoose'){const o=findO(b.dataset.id);SC.ask=null;if(o)labOpenO(o,'main');if(SC.ask===null&&!SC.cur)scanDraw();return true}
   if(a==='labcancel'){SC.unk=null;SC.seen=null;SC.last='';SC.msg='';back();return true}
-  if(a==='labpick'){const o=findO(b.dataset.id),code=SC.unk;if(!o||!code)return true;
+  if(a==='labpick'){const o=findO(b.dataset.id),code=SC.unk;if(!o||!code)return true;SC.codes[o.id]=code;
     if((String(o.suivi||'').trim()||o.etiquette)&&!confirm(`${o.numero}${o.destinataire?' ('+o.destinataire+')':''} a déjà une étiquette${o.suivi?' (suivi '+o.suivi+')':''}.\nUtiliser quand même celle que tu viens de scanner ?`))return true;
     save('commandes',{...o,etiquette:[...etqList(o),code].slice(-ETQ_MAX).join(' ')});labGo(findO(o.id));scanMsg('✓ Étiquette mémorisée pour cette commande',true);return true}
   if(a==='labsync'){const code=SC.unk;b.disabled=true;b.textContent='Synchronisation…';(async()=>{await pull(false,true);if(!SC.on||SC.unk!==code)return;const m=labMatch(code);if(m.list.length){SC.unk=null;onScanLab(code,'main')}else{scanDraw();toast(SYNC.state==='err'?'Synchro impossible pour le moment':'Toujours inconnue : choisis la commande dans la liste')}})();return true}
@@ -2134,15 +2182,21 @@ async function pdfPage(page,cv){
   page.cleanup();return{lines,texts:[...new Set([...parts,...lines])],codes:[...codes].map(([t,bar])=>({t,bar}))}}
 /* Nom à afficher si la commande n'est pas trouvée : ligne sous « Destinataire » (Mondial Relay) ou « References » (GLS), sinon 1re ligne */
 function pdfWho(p){const i=p.lines.findIndex(l=>/^(destinataire|references?\s*:)/i.test(l)&&!/recipient/i.test(l)),l=p.lines.slice(i+1,i+4).find(x=>/\p{L}{2}/u.test(x)&&!/^N\s*\d/.test(x));return String(l||'').slice(0,60)}
+/* N° de suivi imprimé : Colissimo 6A…, GLS = n° de colis (12 chiffres, code du milieu), Mondial Relay = n° d'expédition (8 chiffres) */
+function pdfTrack(p){const txt=p.lines.join('\n');let m;
+  if(/colis/i.test(txt)&&(m=/(?:^|\s)(\d[A-Z]) ?(\d{10}) ?(\d)(?=\s|$)/m.exec(txt)))return{suivi:m[1]+m[2]+m[3],car:'Colissimo'};
+  if(/\bGLS\b/.test(txt)&&(m=p.bars.find(c=>/^\d{12}$/.test(c))))return{suivi:m,car:'GLS'};
+  const mr=p.bars.find(c=>/^\d{26}$/.test(c));if(mr&&/exp[ée]dition/i.test(txt)&&p.texts.includes(mr.slice(2,10)))return{suivi:mr.slice(2,10),car:'Mondial Relay'};
+  return{suivi:'',car:''}}
 function pdfMatch(pages){
   const seen={};pages.forEach(p=>{p.bars=[...new Set(p.codes.filter(c=>c.bar).map(c=>normLab(c.t)).filter(c=>c.length>=8))];p.bars.forEach(c=>seen[c]=(seen[c]||0)+1)});
   const open=DB.commandes.filter(labOpen),names={};open.forEach(o=>{const k=nameKey(destName(o));if(k)(names[k]||(names[k]=[])).push(o)});
-  pages.forEach(p=>{p.save=p.bars.filter(c=>seen[c]===1);p.who=pdfWho(p);p.sel='';p.sug=[];p.why='';
+  pages.forEach(p=>{p.save=p.bars.filter(c=>seen[c]===1);p.who=pdfWho(p);p.trk=pdfTrack(p);p.sel='';p.sug=[];p.why='';
     const ids=new Set();[...p.codes.map(c=>c.t).filter(t=>normLab(t).length>=6),...p.texts.filter(t=>/^#/.test(t)||normLab(t).length>=8)].forEach(t=>labMatch(t).list.forEach(o=>ids.add(o.id)));
     const hit=[...ids].map(findO),keys=new Set(p.texts.map(nameKey)),byName=Object.entries(names).filter(([k])=>k.includes(' ')&&keys.has(k)).flatMap(x=>x[1]);
     if(!p.codes.length){p.st='none';p.why='Aucun code-barres lisible sur cette page';return}
     if(hit.length===1){const o=hit[0];p.who=destName(o)||p.who;if(!labOpen(o)){p.st='done';p.sel='';p.why=`${o.numero} : ${ST[o.statut][0].toLowerCase()}`;p.oid=o.id;return}
-      p.sel=o.id;p.by='n°';p.st=p.save.every(c=>etqList(o).includes(c))?'ready':'auto';return}
+      p.sel=o.id;p.by='n°';p.st=p.save.every(c=>etqList(o).includes(c))&&(o.suivi||!p.trk.suivi)?'ready':'auto';return}
     if(hit.length>1){p.st='ask';p.sug=hit.filter(labOpen);p.why='Plusieurs commandes sur cette page : il faut 1 étiquette par page';return}
     if(!p.save.length){p.st='none';p.why='Pas de code-barres propre à ce colis';return}
     if(byName.length===1){const o=byName[0];p.who=destName(o);if(o.etiquette){p.st='ask';p.sug=[o];p.why=`${o.numero} a déjà une autre étiquette`}else{p.sel=o.id;p.by='nom';p.st='auto'}return}
@@ -2155,7 +2209,7 @@ function pdfMatch(pages){
 function labPdfForm(){
   if(!labReady()){toast('Importe d’abord les commandes à préparer');return}
   let pages=[],run=0,busy=false;
-  const body=`<p class="muted" style="margin-top:0">Dépose le PDF de tes étiquettes (Mondial Relay, GLS, Colissimo), <b>1 étiquette par page</b>. L’outil retrouve chaque commande par son numéro ou par le nom du destinataire : ensuite, le scan l’ouvre directement.</p>
+  const body=`<p class="muted" style="margin-top:0">Dépose le PDF de tes étiquettes (Mondial Relay, GLS, Colissimo), <b>1 étiquette par page</b>. L’outil retrouve chaque commande par son numéro ou par le nom du destinataire : ensuite, le scan l’ouvre directement. Le n° de suivi est ajouté s’il manque.</p>
     ${field('PDF des étiquettes','<input type="file" accept="application/pdf,.pdf" id="labpdf" multiple>','span2')}<div id="labpdfres" style="margin-top:12px"></div>`;
   const foot='<button type="button" class="btn ghost" data-act="close">Annuler</button><button class="btn primary" id="labpdfgo" disabled>Relier</button>';
   const todo=()=>pages.filter(p=>p.sel&&p.st!=='ready');
@@ -2182,7 +2236,7 @@ function labPdfForm(){
     f.addEventListener('change',e=>{const s=e.target.closest('[data-pdf]');if(s){pages[+s.dataset.pdf].sel=s.value;go()}});
   },onSubmit(){
     if(busy)return;const add={};todo().forEach(p=>(add[p.sel]||(add[p.sel]=[])).push(...p.save));
-    const items=[];let n=0;for(const id in add){const o=findO(id);if(!o||!labOpen(o))continue;n+=todo().filter(p=>p.sel===id).length;items.push(['commandes',{...o,etiquette:[...new Set([...etqList(o),...add[id]])].slice(-ETQ_MAX).join(' ')}])}
+    const items=[];let n=0;for(const id in add){const o=findO(id);if(!o||!labOpen(o))continue;const ps=todo().filter(p=>p.sel===id),tr=ps.find(p=>p.trk.suivi);n+=ps.length;items.push(['commandes',{...o,...(tr&&!String(o.suivi||'').trim()?{suivi:tr.trk.suivi,transporteur:tr.trk.car}:{}),etiquette:[...new Set([...etqList(o),...add[id]])].slice(-ETQ_MAX).join(' ')}])}
     closeModal();if(items.length)saveMany(items);toast(`${n} étiquette${n>1?'s':''} reliée${n>1?'s':''}`)}});
 }
 
@@ -2301,7 +2355,7 @@ function vSettings(){
     <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-act="loadDemo">Recharger la démo</button><button class="btn danger" data-act="wipeLocal">Repartir de zéro</button></div></div></div>`:''}
   <div class="card"><div class="card-h"><h2>Coûts (pour calculer ta marge)</h2></div><div class="card-b">
     <p>Marge d’un client = ce que tu lui factures − (emballage + main d’œuvre) × nombre de commandes − coût d’achat des produits de ton stock propre. Le coût de chaque emballage se règle dans Stock → Consommables (emballages).</p>
-    <div class="fld" style="margin-bottom:10px"><span>📦 Préparer par étiquette : scan des bacs</span><select id="etqMode">${opt('1','Scanner le bac de chaque article (conseillé)',etiqCfg().bins?'1':'0')}${opt('0','Non : montrer les bacs, sans les scanner',etiqCfg().bins?'1':'0')}</select></div>
+    <div class="fld" style="margin-bottom:10px"><span>📦 Préparer par étiquette</span><select id="etqMode">${opt('client','Prélever par client, puis scanner les étiquettes (conseillé)',etiqCfg().mode)}${opt('bacs','Scanner les bacs à chaque étiquette',etiqCfg().mode)}${opt('off','Sans prélèvement : montrer les bacs à chaque étiquette',etiqCfg().mode)}</select></div>
     <div class="fld" style="margin-bottom:10px"><span>📷 Photo des colis (preuve en cas de litige)</span><select id="phMode">${Object.entries(PH_MODES).map(([k,v])=>opt(k,v,photoCfg().mode)).join('')}</select><span class="muted small">Prise en mode scan avant « Colis prêt », horodatée, envoyée dans ton Google Drive (dossier « Centr Supply — Photos colis »).</span></div><div style="margin-bottom:10px"><button type="button" class="btn" data-act="checkData">🔎 Vérifier et recalculer les montants</button></div><form id="costf" class="grid2">${field('Main d’œuvre par commande (€)',inp('mo',costs().mo,'type="number" step="0.01" min="0" inputmode="decimal"'))}${field('Coût horaire préparateur (€/h, chargé) <span class="muted">— pour les rapports</span>',inp('th',costs().th||'','type="number" step="0.01" min="0" inputmode="decimal" placeholder="ex. 14"'))}<div class="fld" style="justify-content:flex-end"><button class="btn primary">Enregistrer</button></div></form></div></div>
   <div class="card"><div class="card-h"><h2>DLC (FEFO)</h2></div><div class="card-b">
     <p>Pour les produits avec « Suivi DLC par lot », chaque réception enregistre un n° de lot et une DLC. Le stock sort toujours le lot qui périme le plus tôt, et la Préparation indique quel lot prélever. Les lots périmés ne sont jamais proposés à l’envoi.</p>
@@ -2329,7 +2383,7 @@ function vSettings(){
       else{DB=remote;Q=[];persist()}
       LS.del('cs_demo');setSync('ok');toast('Connecté à Google Sheets ✓');render()};
     $('#dlcf').onsubmit=e=>{e.preventDefault();const a=parseInt(new FormData(e.target).get('alerte'))||30;saveParam('dlc',JSON.stringify({alerte:a}));toast('Alerte DLC enregistrée')};
-    $('#etqMode').onchange=e=>{saveParam('etiquette',JSON.stringify({bins:e.target.value==='1'}));toast('Réglage étiquettes enregistré')};
+    $('#etqMode').onchange=e=>{saveParam('etiquette',JSON.stringify({mode:e.target.value}));toast('Réglage étiquettes enregistré')};
     $('#phMode').onchange=e=>{saveParam('photo',JSON.stringify({mode:e.target.value}));toast('Réglage photo enregistré')};
     $('#costf').onsubmit=e=>{e.preventDefault();const d=Object.fromEntries(new FormData(e.target));saveParam('couts',JSON.stringify({mo:round2(d.mo),th:round2(d.th||0)}));toast('Coûts enregistrés')};
     $('#userf').onsubmit=e=>{e.preventDefault();const u=new FormData(e.target).get('user').trim();if(u){LS.set('cs_user',u);toast('Prénom enregistré')}};
