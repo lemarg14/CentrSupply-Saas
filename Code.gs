@@ -14,17 +14,20 @@
 
 const SCHEMA = {
   clients:    ['id','nom','type','contact','telephone','email','prix_prep','prix_upsell','prix_retour','prix_palette','prix_bac','grille','emballage','consignes','portail','notes','actif','created','updated'],
-  produits:   ['id','client_id','sku','nom','emplacement','prix','cout','seuil','delai','couverture','fefo','actif','created','updated'],
-  commandes:  ['id','numero','date','client_id','destinataire','lignes','ups','emb','statut','date_exp','transporteur','suivi','etiquette','montant','paiement','montant_paye','date_paiement','photos','notes','created','updated'],
+  produits:   ['id','client_id','sku','nom','emplacement','prix','cout','seuil','delai','couverture','fefo','actif','created','updated','poids_g'],
+  commandes:  ['id','numero','date','client_id','destinataire','lignes','ups','emb','statut','date_exp','transporteur','suivi','etiquette','montant','paiement','montant_paye','date_paiement','photos','notes','created','updated','liv_adresse','liv_adresse2','liv_cp','liv_ville','liv_pays','liv_tel','canal','liv_mode','transp_impose','poids_g','cout_port'],
   retours:    ['id','dossier','date','client_id','commande_id','produit_id','qte','motif','etat','decision','notes','created','updated'],
   mouvements: ['id','date','produit_id','type','qte','lot','dlc','note','created','updated'],
   frais:      ['id','date','client_id','libelle','qte','pu','montant','paiement','montant_paye','date_paiement','auto','notes','created','updated'],
   stockage:   ['id','date','client_id','type','qte','note','created','updated'],
   provisions: ['id','date','client_id','type','sens','montant','ref','note','created','updated'],
   parametres: ['id','valeur','created','updated'],
+  tournees:   ['id','date','chauffeur','vehicule','secteur','statut','cout','km','notes','created','updated'],
+  livraisons: ['id','numero_ctr','commande_id','client_id','tournee_id','ordre','statut','date_statut','motif_echec','tentative','photo','gps','prix','jeton_suivi','notes','created','updated','historique'],
   journal:    ['id','date','user','sheet','ref','action','created','updated']
 };
 // Champs date au format AAAA-MM-JJ
+const VERSION = 30; // lue par l'app : elle prévient si ce script n'est pas à jour
 const JOURNAL_MAX = 1500; // nb max de lignes d'historique renvoyées à l'app
 // Colonnes laissées telles quelles (dates -> vraies dates dans la Sheet)
 const RAW_FIELDS = ['date', 'date_paiement', 'date_exp', 'dlc'];
@@ -79,13 +82,19 @@ function doPost(e) {
     try { return out({ ok: true, data: portal(body.portail) }); }
     catch (err) { return out({ ok: false, error: String(err && err.message || err) }); }
   }
+  // Suivi public d'un colis : ouvert par un jeton long et aléatoire, jamais par le numéro CTR
+  if (body.action === 'suivi') {
+    try { return out(suivi(body.jeton)); }
+    catch (err) { return out({ ok: false, error: 'introuvable' }); }
+  }
   if (body.token !== token) return out({ ok: false, error: 'Clé d\'accès invalide' });
   try {
     switch (body.action) {
-      case 'ping': return out({ ok: true });
-      case 'all':  return out({ ok: true, data: readAll(), now: new Date().toISOString() });
+      case 'ping': return out({ ok: true, v: VERSION });
+      case 'all':  return out({ ok: true, v: VERSION, data: readAll(), now: new Date().toISOString() });
       case 'since': return out(readSince(body.since));
       case 'bulk': return out(Object.assign({ ok: true }, bulk(body.ops || [])));
+      case 'ctr': return out(creerCtr(body.items || []));
       case 'photo': return out({ ok: true, data: savePhoto(body) });
       default:     return out({ ok: false, error: 'Action inconnue' });
     }
@@ -152,7 +161,7 @@ function readAll() {
 /** Synchro rapide : uniquement les lignes modifiées depuis la dernière synchro (+ la liste des id pour repérer les suppressions). */
 function readSince(since) {
   const t = Date.parse(since);
-  if (!since || isNaN(t)) return { ok: true, data: readAll(), now: new Date().toISOString() };
+  if (!since || isNaN(t)) return { ok: true, v: VERSION, data: readAll(), now: new Date().toISOString() };
   const now = new Date().toISOString();
   const from = new Date(t - 5 * 60000).toISOString(); // marge de 5 min
   const ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -163,7 +172,30 @@ function readSince(since) {
     data[name] = r.rows;
     if (name !== 'journal') ids[name] = r.ids;
   });
-  return { ok: true, data: data, ids: ids, now: now };
+  return { ok: true, v: VERSION, data: data, ids: ids, now: now };
+}
+
+/** Lien client : jamais d'adresse, de téléphone ni de coût de port. */
+function sansPerso(o) {
+  const r = {};
+  Object.keys(o).forEach(function (k) { if (['liv_adresse', 'liv_adresse2', 'liv_tel', 'cout_port'].indexOf(k) < 0) r[k] = o[k]; });
+  return r;
+}
+
+/** Page de suivi : uniquement le numéro, les étapes datées et la ville. Rien d'autre ne doit sortir d'ici. */
+function suivi(jeton) {
+  jeton = String(jeton || '');
+  const non = { ok: false, error: 'introuvable' };
+  if (!/^[0-9a-z]{32,64}$/i.test(jeton)) return non;
+  const ss = SpreadsheetApp.getActiveSpreadsheet(), tz = ss.getSpreadsheetTimeZone();
+  if (!ss.getSheetByName('livraisons')) return non;
+  const l = readSheet(ss, tz, 'livraisons', null).rows.filter(function (x) { return String(x.jeton_suivi) === jeton; })[0];
+  if (!l) return non;
+  const c = readSheet(ss, tz, 'commandes', null).rows.filter(function (x) { return x.id === l.commande_id; })[0];
+  let h = []; try { h = JSON.parse(l.historique || '[]'); } catch (e) {}
+  const connus = ['cree', 'charge', 'en_livraison', 'livre', 'echec', 'retour'];
+  return { ok: true, data: { numero: String(l.numero_ctr), ville: String(c && c.liv_ville || ''),
+    etapes: h.filter(function (e) { return e && connus.indexOf(e.s) >= 0; }).map(function (e) { return { s: String(e.s), t: String(e.t) }; }) } };
 }
 
 function portal(tok) {
@@ -184,7 +216,7 @@ function portal(tok) {
   return {
     clients: [{ id: c.id, nom: c.nom, type: c.type, prix_prep: c.prix_prep, prix_upsell: c.prix_upsell, prix_retour: c.prix_retour, prix_palette: c.prix_palette, prix_bac: c.prix_bac, grille: c.grille, emballage: c.emballage, consignes: c.consignes, actif: true }],
     produits: produits,
-    commandes: commandes,
+    commandes: commandes.map(sansPerso),
     retours: all.retours.filter(mine),
     mouvements: all.mouvements.filter(function (m) { return ids[String(m.produit_id)]; }),
     frais: all.frais.filter(mine),
@@ -193,6 +225,60 @@ function portal(tok) {
     parametres: all.parametres.filter(function (x) { return x.id === 'prix'; }),
     journal: []
   };
+}
+
+/**
+ * Numéros d'étiquette Centr (CTR-000001) : créés ici, sous verrou, pour ne jamais donner deux fois le même.
+ * Une commande n'a qu'un seul numéro : un double clic ou un renvoi redonne le numéro déjà créé.
+ */
+function creerCtr(items) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(45000);
+  try {
+    const ss = SpreadsheetApp.getActiveSpreadsheet(), tz = ss.getSpreadsheetTimeZone(), now = new Date().toISOString();
+    const shL = ensureSheet(ss, 'livraisons'), shC = ensureSheet(ss, 'commandes');
+    const hdr = function (sh) { return sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0].map(String); };
+    const hL = hdr(shL), hC = hdr(shC), props = PropertiesService.getScriptProperties();
+    const livs = readSheet(ss, tz, 'livraisons', null).rows, par = {};
+    let seq = Number(props.getProperty('CTR_SEQ')) || 0;
+    livs.forEach(function (l) { par[String(l.commande_id)] = l; const m = /^CTR-(\d+)$/.exec(String(l.numero_ctr)); if (m) seq = Math.max(seq, Number(m[1])); });
+    const n = shC.getLastRow(), ids = {};
+    if (n > 1) shC.getRange(2, 1, n - 1, 1).getValues().forEach(function (r, i) { ids[String(r[0])] = i + 2; });
+    const rows = [], neuf = [], erreurs = [];
+    items.slice(0, 200).forEach(function (it) {
+      const cid = String(it.id);
+      if (par[cid]) { rows.push(par[cid]); return; }
+      const lig = ids[cid];
+      if (!lig) { erreurs.push({ id: cid, error: 'commande pas encore dans la Sheet' }); return; }
+      const c = shC.getRange(lig, 1, 1, hC.length).getValues()[0], val = function (h) { return String(c[hC.indexOf(h)]); };
+      if (val('suivi').trim()) { erreurs.push({ id: cid, error: 'a déjà un suivi (' + val('transporteur') + ')' }); return; }
+      seq++;
+      const l = { id: 'liv_' + cid, numero_ctr: 'CTR-' + ('00000' + seq).slice(-Math.max(6, String(seq).length)), commande_id: cid, client_id: val('client_id'), tournee_id: '', ordre: '', statut: 'cree', date_statut: now,
+        motif_echec: '', tentative: 0, photo: '', gps: '', prix: Number(it.prix) || 0, jeton_suivi: (Utilities.getUuid() + Utilities.getUuid()).replace(/-/g, '').slice(0, 48), notes: '', created: now, updated: now,
+        historique: JSON.stringify([{ t: now, s: 'cree', u: String(it.u || '') }]) };
+      par[cid] = l; rows.push(l); neuf.push(l);
+      [['transporteur', 'Centr'], ['suivi', l.numero_ctr], ['updated', now]].forEach(function (x) { shC.getRange(lig, hC.indexOf(x[0]) + 1).setValue(cell(x[0], x[1])); });
+    });
+    if (neuf.length) {
+      props.setProperty('CTR_SEQ', String(seq));
+      shL.getRange(shL.getLastRow() + 1, 1, neuf.length, hL.length).setValues(neuf.map(function (l) { return hL.map(function (h) { return cell(h, l[h]); }); }));
+    }
+    SpreadsheetApp.flush();
+    return { ok: true, rows: rows, erreurs: erreurs };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/** Historique d'un colis : on réunit les étapes de tous les téléphones. Un envoi en retard n'écrase pas une étape plus récente. */
+function fusionHist(ancien, row) {
+  const lire = function (x) { try { const a = JSON.parse(x || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; } };
+  const neuf = lire(row.historique), vu = {}, tout = [], cle = function (e) { return e.t + '|' + e.s; };
+  lire(ancien).concat(neuf).forEach(function (e) { if (!vu[cle(e)]) { vu[cle(e)] = 1; tout.push(e); } });
+  const rang = tout.map(function (e, i) { return { e: e, i: i }; }).sort(function (a, b) { return a.e.t < b.e.t ? -1 : a.e.t > b.e.t ? 1 : a.i - b.i; }).map(function (x) { return x.e; });
+  row.historique = JSON.stringify(rang);
+  const der = rang[rang.length - 1];
+  if (der && !neuf.some(function (e) { return cle(e) === cle(der); })) ['statut', 'date_statut', 'motif_echec', 'tentative', 'tournee_id'].forEach(function (k) { delete row[k]; });
 }
 
 /** Crée l'onglet ou les colonnes manquantes (mises à jour de l'app sans relancer setup). */
@@ -253,6 +339,8 @@ function bulk(ops) {
         if (op.sheet === 'journal') { c.added.push(c.hdr.map(function (h) { return cell(h, row[h]); })); return; }
         const i = c.idx[id];
         if (i !== undefined && c.data[i]) {
+          if (op.sheet === 'frais' && !op.p && id.indexOf('fl_') === 0) return; // livraison déjà facturée : un renvoi ne change rien
+          if (op.sheet === 'livraisons' && 'historique' in row) fusionHist(c.data[i][c.hdr.indexOf('historique')], row);
           c.hdr.forEach(function (h, k) { if (h && (h in row)) c.data[i][k] = cell(h, row[h]); });
           if (i < c.base) c.dirty[i] = true;
         } else if (op.p) {
@@ -288,7 +376,7 @@ function bulk(ops) {
         let a = rows[k], b = a;
         while (k + 1 < rows.length && rows[k + 1] - b <= 8) { k++; b = rows[k]; }
         const block = [];
-        for (let r = a; r <= b; r++) block.push(c.dirty[r] ? c.data[r] : reCell(c.hdr, c.data[r]));
+        for (let r = a; r <= b; r++) block.push(reCell(c.hdr, c.data[r])); // toujours : sinon « 01000 » redevient 1000
         c.sh.getRange(a + 2, 1, block.length, c.w).setValues(block);
         k++;
       }
