@@ -55,3 +55,4 @@ Pas de build, pas de dépendances npm. Librairies chargées à la demande depuis
 - **Suivi public (v30)** : `index.html?suivi=<jeton>&api=<url /exec>` → `suiviPage()`, sortie dès le début de `init`, ne lit aucune donnée locale. La route renvoie uniquement `{numero, ville, etapes:[{s,t}]}` : ne rien y ajouter.
 - **Shopify** : tout est dans l'objet `SHOPIFY` (texte à copier, lignes, export CSV). Pour brancher l'API plus tard, partir de `SHOPIFY.lignes()`.
 - L'app compare la version de `Code.gs` (`VERSION`, renvoyée par `ping`/`all`/`since`) : l'augmenter à chaque changement du back-end.
+- **v31** : Livraison Centr → Étiquettes explique toujours pourquoi une commande n'y est pas (`livCompl`, `livPourquoi`) et permet de compléter en lot (`livFix` : l'utilisateur confirme domicile + transporteur libre + poids). Commande manuelle neuve : domicile + non imposé présélectionnés. `Code.gs` inchangé depuis v30.
