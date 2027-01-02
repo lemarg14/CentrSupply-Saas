@@ -27,7 +27,7 @@ const SCHEMA = {
   journal:    ['id','date','user','sheet','ref','action','created','updated']
 };
 // Champs date au format AAAA-MM-JJ
-const VERSION = 30; // lue par l'app : elle prévient si ce script n'est pas à jour
+const VERSION = 32; // lue par l'app : elle prévient si ce script n'est pas à jour
 const JOURNAL_MAX = 1500; // nb max de lignes d'historique renvoyées à l'app
 // Colonnes laissées telles quelles (dates -> vraies dates dans la Sheet)
 const RAW_FIELDS = ['date', 'date_paiement', 'date_exp', 'dlc'];
@@ -67,6 +67,15 @@ function nouvelleCle() {
   Logger.log('Nouvelle clé : ' + token);
 }
 
+/**
+ * Dépannage : mot de passe admin perdu, ou clé partagée coupée par erreur.
+ * Lance cette fonction ici : elle redonne une clé d'accès à coller dans l'app (Réglages), puis tu te refais un lien dans « Comptes ».
+ */
+function reactiverCle() {
+  PropertiesService.getScriptProperties().deleteProperty('CLE_OFF');
+  nouvelleCle();
+}
+
 function doGet() {
   return out({ ok: true, service: 'Centr Supply Ops' });
 }
@@ -87,20 +96,255 @@ function doPost(e) {
     try { return out(suivi(body.jeton)); }
     catch (err) { return out({ ok: false, error: 'introuvable' }); }
   }
-  if (body.token !== token) return out({ ok: false, error: 'Clé d\'accès invalide' });
+  // Connexion et invitation : ouvertes, mais protégées par un mot de passe ou un jeton à usage unique
+  try {
+    if (body.action === 'connexion') return out(connexion(body));
+    if (body.action === 'invitation') return out(invitation(body));
+    if (body.action === 'invitationOk') return out(invitationOk(body));
+  } catch (err) { return out({ ok: false, error: String(err && err.message || err) }); }
+  const moi = quiEstLa(body, token);
+  if (!moi.ok) return out(moi);
+  const droits = DROITS[moi.role] || [];
+  if (droits.indexOf(body.action) < 0) return out({ ok: false, error: 'Action non autorisée pour ce compte' });
+  const collab = moi.role === 'collab';
   try {
     switch (body.action) {
-      case 'ping': return out({ ok: true, v: VERSION });
-      case 'all':  return out({ ok: true, v: VERSION, data: readAll(), now: new Date().toISOString() });
-      case 'since': return out(readSince(body.since));
-      case 'bulk': return out(Object.assign({ ok: true }, bulk(body.ops || [])));
+      case 'ping': return out({ ok: true, v: VERSION, moi: fiche(moi) });
+      case 'all':  return out({ ok: true, v: VERSION, moi: fiche(moi), data: collab ? pourCollab(readAll()) : readAll(), now: new Date().toISOString() });
+      case 'since': { const j = readSince(body.since); j.moi = fiche(moi); if (collab) { j.data = pourCollab(j.data); if (j.ids) PRIVE_COLLAB.forEach(function (n) { j.ids[n] = []; }); } return out(j); }
+      case 'bulk': return out(Object.assign({ ok: true }, bulk(body.ops || [], collab ? moi : null)));
       case 'ctr': return out(creerCtr(body.items || []));
-      case 'photo': return out({ ok: true, data: savePhoto(body) });
+      case 'photo': return out({ ok: true, data: savePhoto(collab ? Object.assign({}, body, { u: moi.nom }) : body) });
+      case 'espace': return out({ ok: true, v: VERSION, moi: fiche(moi), data: espace(moi.client_id) });
+      case 'deconnexion': return out(deconnexion(body));
+      case 'motdepasse': return out(motDePasse(moi, body));
+      case 'comptes': return out({ ok: true, comptes: listeComptes(), cleOff: cleOff() });
+      case 'compteSauver': return out(compteSauver(body));
+      case 'compteLien': return out(compteLien(body.id));
+      case 'compteActif': return out(compteActif(moi, body));
+      case 'cleCouper': return out(cleCouper(moi));
       default:     return out({ ok: false, error: 'Action inconnue' });
     }
   } catch (err) {
     return out({ ok: false, error: String(err && err.message || err) });
   }
+}
+
+/* ============================================================
+ * COMPTES (v32)
+ * Gardés dans les propriétés privées du script, JAMAIS dans la Sheet ni dans une réponse de l'app.
+ * U_<id> = un compte, S_<empreinte du jeton> = une connexion. Le mot de passe n'arrive jamais ici :
+ * l'app envoie une clé calculée à partir de lui (PBKDF2), et on n'en garde qu'une empreinte salée.
+ * Rôles : admin (tout), collab (préparation, sans prix ni paiement), client (lecture seule de ses données).
+ * ============================================================ */
+const COMMUN = ['ping', 'deconnexion', 'motdepasse'];
+const DROITS = {
+  admin: COMMUN.concat(['all', 'since', 'bulk', 'ctr', 'photo', 'comptes', 'compteSauver', 'compteLien', 'compteActif', 'cleCouper']),
+  collab: COMMUN.concat(['all', 'since', 'bulk', 'photo']),
+  client: COMMUN.concat(['espace'])
+};
+const SESSION_J = 30, INVIT_J = 7, ESSAIS_MAX = 8;
+const P_ = function () { return PropertiesService.getScriptProperties(); };
+const cleOff = function () { return P_().getProperty('CLE_OFF') === '1'; };
+const jeton_ = function () { return (Utilities.getUuid() + Utilities.getUuid()).replace(/-/g, ''); };
+function empreinte(t) {
+  return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, String(t), Utilities.Charset.UTF_8).map(function (b) { return ('0' + (b & 255).toString(16)).slice(-2); }).join('');
+}
+const mail_ = function (x) { return String(x || '').trim().toLowerCase(); };
+function comptes_(all) {
+  all = all || P_().getProperties();
+  return Object.keys(all).filter(function (k) { return k.indexOf('U_') === 0; }).map(function (k) { return JSON.parse(all[k]); });
+}
+const poser_ = function (c) { P_().setProperty('U_' + c.id, JSON.stringify(c)); };
+const parId_ = function (id) { const v = P_().getProperty('U_' + String(id)); if (!v) throw new Error('Compte introuvable'); return JSON.parse(v); };
+/** Ce que l'app a le droit de savoir d'un compte : jamais l'empreinte du mot de passe ni celle de l'invitation. */
+const fiche = function (c) { return { id: c.id || '', nom: c.nom || '', email: c.email || '', role: c.role, client_id: c.client_id || '' }; };
+function verrou_(f) {
+  const lock = LockService.getScriptLock(); lock.waitLock(30000);
+  try { return f(); } finally { lock.releaseLock(); }
+}
+
+/** Qui parle ? Une session de compte, ou l'ancienne clé partagée tant qu'elle n'est pas coupée. */
+function quiEstLa(b, token) {
+  const non = function (m, a) { return { ok: false, error: m, auth: a }; };
+  if (b.session) {
+    const all = P_().getProperties(), k = 'S_' + empreinte(b.session), s = all[k] ? JSON.parse(all[k]) : null;
+    if (!s || s.x < Date.now()) return non('Votre connexion a expiré. Reconnectez-vous.', 'expire');
+    const c = all['U_' + s.u] ? JSON.parse(all['U_' + s.u]) : null;
+    if (!c || !c.actif) return non('Cet accès a été coupé.', 'coupe');
+    if (s.x - Date.now() < SESSION_J * 432e5) { s.x = Date.now() + SESSION_J * 864e5; P_().setProperty(k, JSON.stringify(s)); } // prolongée tant qu'on s'en sert
+    return Object.assign({ ok: true, session: k }, c);
+  }
+  if (cleOff()) return non('L\'ancienne clé partagée a été coupée. Connectez-vous avec votre compte.', 'cle');
+  if (b.token !== token) return non('Clé d\'accès invalide');
+  return { ok: true, role: 'admin', id: '', nom: '', cle: true };
+}
+/** 8 essais ratés par adresse, puis 15 minutes d'attente. */
+function essai_(email, rate) {
+  const c = CacheService.getScriptCache(), k = 'essai_' + empreinte(email), n = Number(c.get(k)) || 0;
+  if (rate) c.put(k, String(n + 1), 900);
+  else if (rate === false) c.remove(k);
+  else if (n >= ESSAIS_MAX) throw new Error('Trop d\'essais. Attendez 15 minutes, puis réessayez.');
+}
+const bonneCle_ = function (x) { return /^[0-9a-f]{64}$/.test(String(x || '')); };
+const memeCle_ = function (c, cle) { return !!c.h && bonneCle_(cle) && empreinte(c.sel + cle) === c.h; };
+function ouvrir_(c) {
+  const t = jeton_(), all = P_().getProperties(), now = Date.now();
+  Object.keys(all).forEach(function (k) { if (k.indexOf('S_') === 0 && JSON.parse(all[k]).x < now) P_().deleteProperty(k); });
+  P_().setProperty('S_' + empreinte(t), JSON.stringify({ u: c.id, x: now + SESSION_J * 864e5 }));
+  c.vu = new Date().toISOString(); poser_(c);
+  return { ok: true, v: VERSION, session: t, moi: fiche(c) };
+}
+function fermerTout_(id, sauf) {
+  const all = P_().getProperties();
+  Object.keys(all).forEach(function (k) { if (k.indexOf('S_') === 0 && k !== sauf && JSON.parse(all[k]).u === id) P_().deleteProperty(k); });
+}
+function connexion(b) {
+  const email = mail_(b.email); essai_(email);
+  return verrou_(function () {
+  const c = comptes_().filter(function (x) { return x.email === email; })[0];
+  if (!c || !memeCle_(c, b.cle)) { essai_(email, true); return { ok: false, error: 'E-mail ou mot de passe incorrect.' }; }
+  if (!c.actif) return { ok: false, error: 'Cet accès a été coupé.' };
+  essai_(email, false);
+  return ouvrir_(c);
+  });
+}
+function parInvit_(t) {
+  t = String(t || '');
+  const e = /^[0-9a-f]{64}$/.test(t) ? empreinte(t) : '', c = e && comptes_().filter(function (x) { return x.inv === e; })[0];
+  if (!c || !c.actif || !(c.invx > Date.now())) throw new Error('Ce lien a déjà servi ou a expiré. Demandez un nouveau lien à Centr Supply.');
+  return c;
+}
+function invitation(b) { const c = parInvit_(b.jeton); return { ok: true, nom: c.nom, email: c.email, role: c.role }; }
+function invitationOk(b) {
+  return verrou_(function () {
+    const c = parInvit_(b.jeton);
+    if (!bonneCle_(b.cle)) throw new Error('Mot de passe invalide');
+    c.sel = jeton_(); c.h = empreinte(c.sel + b.cle); c.inv = ''; c.invx = 0;
+    fermerTout_(c.id); essai_(c.email, false);
+    return ouvrir_(c);
+  });
+}
+function deconnexion(b) { if (b.session) P_().deleteProperty('S_' + empreinte(b.session)); return { ok: true }; }
+function motDePasse(moi, b) {
+  if (moi.cle) throw new Error('Connecte-toi avec ton compte');
+  essai_(moi.email);
+  return verrou_(function () {
+  const c = parId_(moi.id);
+  if (!memeCle_(c, b.ancien)) { essai_(moi.email, true); throw new Error('Mot de passe actuel incorrect'); }
+  if (!bonneCle_(b.nouveau)) throw new Error('Nouveau mot de passe invalide');
+  c.sel = jeton_(); c.h = empreinte(c.sel + b.nouveau); poser_(c);
+  fermerTout_(c.id, moi.session); // les autres appareils devront se reconnecter
+  return { ok: true };
+  });
+}
+function listeComptes() {
+  return comptes_().map(function (c) { return Object.assign(fiche(c), { actif: !!c.actif, pret: !!c.h, invite: c.invx > Date.now(), vu: c.vu || '', cree: c.cree || '' }); })
+    .sort(function (a, b) { return a.cree < b.cree ? -1 : 1; });
+}
+const adminsPrets_ = function (sauf) { return comptes_().filter(function (c) { return c.role === 'admin' && c.actif && c.h && c.id !== sauf; }).length; };
+function compteSauver(b) {
+  return verrou_(function () {
+    const email = mail_(b.email), nom = String(b.nom || '').trim().slice(0, 60), role = String(b.role);
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error('Adresse e-mail invalide');
+    if (!nom) throw new Error('Indique un nom');
+    if (!Object.prototype.hasOwnProperty.call(DROITS, role)) throw new Error('Rôle inconnu');
+    const cid = role === 'client' ? String(b.client_id || '') : '';
+    if (role === 'client' && !ligneClient_(cid)) throw new Error('Choisis un client existant');
+    if (comptes_().some(function (x) { return x.email === email && x.id !== b.id; })) throw new Error('Cette adresse a déjà un compte');
+    const c = b.id ? parId_(b.id) : { id: Utilities.getUuid().replace(/-/g, '').slice(0, 16), actif: true, h: '', cree: new Date().toISOString() };
+    if (c.role === 'admin' && role !== 'admin' && !adminsPrets_(c.id)) throw new Error('Il faut garder au moins un compte admin');
+    const change = c.role !== role || c.client_id !== cid || c.email !== email;
+    if (c.h && c.email !== email) c.h = ''; // le mot de passe est lié à l'adresse : il faut en choisir un nouveau
+    c.email = email; c.nom = nom; c.role = role; c.client_id = cid; poser_(c);
+    if (b.id && change) fermerTout_(c.id);
+    return { ok: true, id: c.id };
+  });
+}
+/** Lien à usage unique (7 jours) : sert à l'invitation comme au mot de passe oublié. */
+function compteLien(id) {
+  return verrou_(function () {
+    const c = parId_(id), t = jeton_();
+    if (!c.actif) throw new Error('Réactive d\'abord ce compte');
+    c.inv = empreinte(t); c.invx = Date.now() + INVIT_J * 864e5; poser_(c);
+    return { ok: true, jeton: t, email: c.email, nom: c.nom, role: c.role };
+  });
+}
+function compteActif(moi, b) {
+  return verrou_(function () {
+    const c = parId_(b.id);
+    if (!b.actif && c.id === moi.id) throw new Error('Tu ne peux pas couper ton propre compte');
+    if (!b.actif && c.role === 'admin' && cleOff() && !adminsPrets_(c.id)) throw new Error('Il faut garder au moins un compte admin');
+    c.actif = !!b.actif;
+    // coupé : ses sessions restent mais sont refusées (l'app l'apprend et efface l'appareil) ; réactivé : il doit se reconnecter
+    if (c.actif) fermerTout_(c.id); else { c.inv = ''; c.invx = 0; }
+    poser_(c);
+    return { ok: true };
+  });
+}
+function cleCouper(moi) {
+  if (moi.cle) throw new Error('Connecte-toi d\'abord avec ton compte admin');
+  P_().setProperty('CLE_OFF', '1');
+  return { ok: true };
+}
+function ligneClient_(cid) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  return cid ? readSheet(ss, ss.getSpreadsheetTimeZone(), 'clients', null).rows.filter(function (x) { return String(x.id) === cid; })[0] : null;
+}
+
+/* --- Ce qu'un collaborateur reçoit et peut modifier. Liste blanche : ce qui n'est pas écrit ici ne sort pas. --- */
+const PRIVE_COLLAB = ['frais', 'provisions', 'stockage', 'journal'];
+const PRIX_COMMANDE = ['montant', 'paiement', 'montant_paye', 'date_paiement', 'cout_port'];
+const PARAM_COLLAB = ['sessions', 'ecarts', 'etiquette', 'photo', 'process', 'bins', 'dlc', 'livraison'];
+const ECRIT_COLLAB = {
+  commandes: ['destinataire', 'lignes', 'ups', 'emb', 'statut', 'date_exp', 'transporteur', 'suivi', 'etiquette', 'photos', 'notes', 'poids_g', 'liv_adresse', 'liv_adresse2', 'liv_cp', 'liv_ville', 'liv_pays', 'liv_tel', 'liv_mode', 'transp_impose'],
+  retours: ['commande_id', 'produit_id', 'qte', 'motif', 'etat', 'decision', 'notes'],
+  produits: ['emplacement', 'poids_g'],
+  livraisons: ['tournee_id', 'ordre', 'statut', 'date_statut', 'motif_echec', 'tentative', 'photo', 'gps', 'notes', 'historique'],
+  tournees: ['statut', 'km', 'notes']
+};
+const AJOUT_COLLAB = ['retours', 'mouvements', 'journal'];
+const garder_ = function (o, ks) { const r = {}; ks.forEach(function (k) { if (k in o) r[k] = o[k]; }); return r; };
+const sans_ = function (o, ks) { const r = {}; Object.keys(o).forEach(function (k) { if (ks.indexOf(k) < 0) r[k] = o[k]; }); return r; };
+const json_ = function (x, d) { try { const v = JSON.parse(x || ''); return v == null ? d : v; } catch (e) { return d; } };
+function pourCollab(d) {
+  const r = {};
+  PRIVE_COLLAB.forEach(function (n) { r[n] = []; });
+  r.clients = (d.clients || []).map(function (c) { return garder_(c, ['id', 'nom', 'type', 'emballage', 'consignes', 'actif', 'created', 'updated']); });
+  r.produits = (d.produits || []).map(function (p) { const o = sans_(p, ['prix', 'cout']); if (p.client_id === '__emb' && Number(p.prix) > 0) o.prix = 1; return o; }); // 1 = « emballage facturable », pas le vrai prix
+  r.commandes = (d.commandes || []).map(function (o) { return sans_(o, PRIX_COMMANDE); });
+  r.retours = d.retours || []; r.mouvements = d.mouvements || [];
+  r.tournees = (d.tournees || []).map(function (t) { return sans_(t, ['cout']); });
+  r.livraisons = (d.livraisons || []).map(function (l) { return sans_(l, ['prix', 'jeton_suivi']); });
+  r.parametres = (d.parametres || []).filter(function (x) { return PARAM_COLLAB.indexOf(x.id) >= 0 || String(x.id).indexOf('prelev_') === 0; }).map(function (x) {
+    if (x.id === 'sessions') return Object.assign({}, x, { valeur: JSON.stringify(json_(x.valeur, []).map(function (s) { return sans_(s, ['rev', 'revL']); })) });
+    if (x.id === 'livraison') return Object.assign({}, x, { valeur: JSON.stringify(garder_(json_(x.valeur, {}), ['cps', 'max', 'jours', 'purge', 'actif'])) });
+    return x;
+  });
+  return r;
+}
+/**
+ * Contrôle une écriture de collaborateur. Renvoie false si elle est refusée, sinon l'opération nettoyée.
+ * existe = la ligne déjà dans la Sheet (objet) ou null.
+ */
+function controleCollab(op, existe, moi) {
+  const s = op.sheet, row = op.row || {}, id = String(row.id || '');
+  if (op.action !== 'upsert' || !id) return false; // aucune suppression
+  if (s === 'journal') return { action: 'upsert', sheet: s, row: Object.assign({}, row, { user: moi.nom }) };
+  if (s === 'parametres') {
+    if (id === 'sessions' || id === 'ecarts') { // listes partagées : on ajoute ses lignes, on ne touche pas à celles des autres
+      const a = json_(existe && existe.valeur, []), vu = {}; a.forEach(function (x) { vu[x.id] = 1; });
+      json_(row.valeur, []).forEach(function (x) { if (x && x.id && !vu[x.id]) { const n = sans_(x, ['revL']); if (id === 'sessions') n.rev = null; n.u = moi.nom; a.push(n); } });
+      return { action: 'upsert', sheet: s, row: { id: id, valeur: JSON.stringify(a.slice(id === 'sessions' ? -300 : -200)) } };
+    }
+    if (id.indexOf('prelev_') === 0 || (id.indexOf('fa_rc_') === 0 && !existe)) return { action: 'upsert', sheet: s, row: garder_(row, ['id', 'valeur', 'created']) };
+    return false;
+  }
+  if (!existe) return !op.p && AJOUT_COLLAB.indexOf(s) >= 0 ? op : op.p && ECRIT_COLLAB[s] ? op : false; // op.p sur une ligne absente : signalée dans « missing »
+  if (!op.p) return AJOUT_COLLAB.indexOf(s) >= 0 ? null : false; // ajout déjà reçu (renvoi réseau) : rien à faire
+  const ok = ECRIT_COLLAB[s]; if (!ok) return false;
+  const interdit = Object.keys(row).some(function (k) { return ['id', 'updated', 'created'].indexOf(k) < 0 && PRIX_COMMANDE.indexOf(k) < 0 && ok.indexOf(k) < 0; });
+  return interdit ? false : { action: 'upsert', sheet: s, p: 1, row: garder_(row, ['id', 'updated'].concat(ok)) };
 }
 
 /** Photo d'un colis -> Google Drive : Centr Supply — Photos colis / <client> / <AAAA-MM> / <n°>_<date>.jpg */
@@ -175,13 +419,6 @@ function readSince(since) {
   return { ok: true, v: VERSION, data: data, ids: ids, now: now };
 }
 
-/** Lien client : jamais d'adresse, de téléphone ni de coût de port. */
-function sansPerso(o) {
-  const r = {};
-  Object.keys(o).forEach(function (k) { if (['liv_adresse', 'liv_adresse2', 'liv_tel', 'cout_port'].indexOf(k) < 0) r[k] = o[k]; });
-  return r;
-}
-
 /** Page de suivi : uniquement le numéro, les étapes datées et la ville. Rien d'autre ne doit sortir d'ici. */
 function suivi(jeton) {
   jeton = String(jeton || '');
@@ -201,27 +438,37 @@ function suivi(jeton) {
 function portal(tok) {
   tok = String(tok || '');
   if (tok.length < 16) throw new Error('Lien invalide');
-  const all = readAll();
-  const c = all.clients.filter(function (x) { return String(x.portail) === tok; })[0];
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const c = readSheet(ss, ss.getSpreadsheetTimeZone(), 'clients', null).rows.filter(function (x) { return String(x.portail) === tok; })[0];
   if (!c) throw new Error('Ce lien a été désactivé ou n\'existe pas.');
-  const cid = String(c.id);
+  return espace(String(c.id));
+}
+
+/** Tout ce qu'un client voit (compte ou lien) : ses données seulement, sans adresse, téléphone, note interne ni coût d'achat. */
+function espace(cid) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet(), tz = ss.getSpreadsheetTimeZone(), all = {};
+  ['clients', 'produits', 'commandes', 'retours', 'mouvements', 'frais', 'provisions', 'stockage', 'parametres'].forEach(function (n) { all[n] = readSheet(ss, tz, n, null).rows; });
+  cid = String(cid || '');
+  const c = cid && all.clients.filter(function (x) { return String(x.id) === cid; })[0];
+  if (!c) throw new Error('Client introuvable');
   const mine = function (x) { return String(x.client_id) === cid; };
+  const pick = function (ks) { return function (o) { return garder_(o, ks); }; };
   const commandes = all.commandes.filter(mine);
   const own = all.produits.filter(mine);
   const ids = {}; own.forEach(function (p) { ids[String(p.id)] = 1; });
   const used = {};
-  commandes.forEach(function (o) { try { JSON.parse(o.lignes || '[]').forEach(function (l) { used[String(l.p)] = 1; }); } catch (e) {} });
-  const produits = own.concat(all.produits.filter(function (p) { return !ids[String(p.id)] && used[String(p.id)]; })
-    .map(function (p) { return { id: p.id, client_id: p.client_id, nom: p.nom, sku: p.sku, actif: p.actif }; }));
+  commandes.forEach(function (o) { json_(o.lignes, []).concat(json_(o.emb, [])).forEach(function (l) { used[String(l.p)] = 1; }); });
+  const produits = own.map(pick(['id', 'client_id', 'sku', 'nom', 'prix', 'seuil', 'delai', 'couverture', 'fefo', 'actif'])).concat(
+    all.produits.filter(function (p) { return !ids[String(p.id)] && used[String(p.id)]; }).map(pick(['id', 'client_id', 'nom', 'sku', 'actif'])));
   return {
-    clients: [{ id: c.id, nom: c.nom, type: c.type, prix_prep: c.prix_prep, prix_upsell: c.prix_upsell, prix_retour: c.prix_retour, prix_palette: c.prix_palette, prix_bac: c.prix_bac, grille: c.grille, emballage: c.emballage, consignes: c.consignes, actif: true }],
+    clients: [Object.assign(garder_(c, ['id', 'nom', 'type', 'prix_prep', 'prix_upsell', 'prix_retour', 'prix_palette', 'prix_bac', 'grille', 'emballage', 'consignes']), { actif: true })],
     produits: produits,
-    commandes: commandes.map(sansPerso),
-    retours: all.retours.filter(mine),
-    mouvements: all.mouvements.filter(function (m) { return ids[String(m.produit_id)]; }),
-    frais: all.frais.filter(mine),
-    provisions: (all.provisions || []).filter(mine),
-    stockage: (all.stockage || []).filter(mine),
+    commandes: commandes.map(pick(['id', 'numero', 'date', 'client_id', 'destinataire', 'lignes', 'ups', 'emb', 'statut', 'date_exp', 'transporteur', 'suivi', 'montant', 'paiement', 'montant_paye', 'date_paiement', 'created', 'updated'])),
+    retours: all.retours.filter(mine).map(pick(['id', 'dossier', 'date', 'client_id', 'commande_id', 'produit_id', 'qte', 'motif', 'etat', 'decision', 'created'])),
+    mouvements: all.mouvements.filter(function (m) { return ids[String(m.produit_id)]; }).map(pick(['id', 'date', 'produit_id', 'type', 'qte', 'lot', 'dlc', 'created'])),
+    frais: all.frais.filter(mine).map(function (o) { return sans_(o, ['notes']); }),
+    provisions: all.provisions.filter(mine),
+    stockage: all.stockage.filter(mine).map(function (o) { return sans_(o, ['note']); }),
     parametres: all.parametres.filter(function (x) { return x.id === 'prix'; }),
     journal: []
   };
@@ -310,13 +557,13 @@ function cell(h, v) {
  * La date « updated » est posée par le serveur (horloge fiable pour la synchro rapide).
  * Une modification partielle (p:1) d'une ligne absente n'invente pas de ligne : elle est signalée (missing) et l'app renvoie la ligne complète.
  */
-function bulk(ops) {
+function bulk(ops, moi) {
   const lock = LockService.getScriptLock();
   lock.waitLock(45000);
   try {
     const ss = SpreadsheetApp.getActiveSpreadsheet();
     const now = new Date().toISOString();
-    const cache = {}, missing = [];
+    const cache = {}, missing = [], afact = {}; let refus = 0;
     function ctx(name) {
       if (cache[name]) return cache[name];
       if (!SCHEMA[name]) throw new Error('Onglet inconnu : ' + name);
@@ -330,8 +577,20 @@ function bulk(ops) {
       data.forEach(function (r, i) { if (r[0] !== '') idx[String(r[0])] = i; });
       return (cache[name] = { sh: sh, hdr: hdr, w: lastCol, data: data, idx: idx, base: data.length, last: n, dirty: {}, del: false, added: [] });
     }
+    const ligne = function (c, id) { const i = c.idx[id]; if (i === undefined || !c.data[i]) return null; const o = {}; c.hdr.forEach(function (h, k) { const v = c.data[i][k]; o[h] = typeof v === 'string' && v[0] === "'" ? v.slice(1) : v; }); return o; };
     ops.forEach(function (op) {
+      if (!Object.prototype.hasOwnProperty.call(SCHEMA, op.sheet)) throw new Error('Onglet inconnu : ' + op.sheet);
       const c = ctx(op.sheet);
+      if (moi) {
+        const av = ligne(c, String((op.row || {}).id));
+        op = controleCollab(op, av, moi);
+        if (op === null) return;
+        if (!op) { refus++; return; }
+        // Le collaborateur ne voit pas les prix : on note ce qu'il reste à facturer, l'app d'un admin fait le calcul à sa prochaine synchro
+        if (op.sheet === 'commandes' && av && ['lignes', 'ups', 'emb'].some(function (k) { return k in op.row && String(op.row[k]) !== String(av[k]); })) afact['fa_cmd_' + av.id] = { l: json_(av.lignes, []), u: Number(av.ups) || 0, e: json_(av.emb, []), m: Number(av.montant) || 0 };
+        if (op.sheet === 'retours' && !av && !op.p) afact['fa_ret_' + (op.row.dossier || op.row.id)] = {};
+        if (op.sheet === 'livraisons' && av && op.row.statut === 'livre' && av.statut !== 'livre') afact['fa_liv_' + av.id] = {};
+      }
       if (op.action === 'upsert') {
         const row = op.row || {};
         if ('updated' in row || c.hdr.indexOf('updated') >= 0) row.updated = now;
@@ -352,8 +611,14 @@ function bulk(ops) {
       } else if (op.action === 'delete') {
         if (op.sheet === 'journal') return;
         const j = c.idx[String(op.id)];
+        if (j !== undefined && c.data[j] && op.si && String(c.data[j][c.hdr.indexOf('updated')]) !== String(op.si)) return; // modifiée entre-temps : on la garde
         if (j !== undefined && c.data[j]) { c.data[j] = null; c.del = true; delete c.idx[String(op.id)]; }
       }
+    });
+    Object.keys(afact).forEach(function (id) {
+      const c = ctx('parametres'), i = c.idx[id], row = { id: id, valeur: JSON.stringify(afact[id]), created: now, updated: now };
+      if (i !== undefined && c.data[i]) { c.data[i][c.hdr.indexOf('updated')] = now; if (i < c.base) c.dirty[i] = true; return; } // on garde le montant de départ
+      c.data.push(c.hdr.map(function (h) { return cell(h, row[h]); })); c.idx[id] = c.data.length - 1;
     });
     Object.keys(cache).forEach(function (name) {
       const c = cache[name];
@@ -384,7 +649,7 @@ function bulk(ops) {
       if (c.data.length > c.base) c.sh.getRange(c.last + 1, 1, c.data.length - c.base, c.w).setValues(c.data.slice(c.base));
     });
     SpreadsheetApp.flush();
-    return { n: ops.length, missing: missing };
+    return { n: ops.length, missing: missing, refus: refus };
   } finally {
     lock.releaseLock();
   }

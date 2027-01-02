@@ -225,6 +225,15 @@ code{background:var(--panel2);border:1px solid var(--line);border-radius:5px;pad
 body.portal .side,body.portal .quick,body.portal .search,body.portal .bnav,body.portal #banner{display:none!important}
 body.portal .app{grid-template-columns:1fr}
 body.portal main{max-width:1180px;margin:0 auto}
+/* v32 — comptes */
+#auth{display:none}body.auth{overflow:hidden}body.auth .app,body.auth .bnav,body.auth #fab{display:none!important}body.auth #auth{display:block;position:fixed;inset:0;z-index:60;overflow:auto;background:var(--bg);color:var(--ink);padding:max(28px,env(safe-area-inset-top)) 20px calc(40px + env(safe-area-inset-bottom))}
+.au{max-width:400px;margin:0 auto}.au-l{font-size:30px;font-weight:800;letter-spacing:-.04em;margin:4vh 0 32px}.au h1{font-size:28px;line-height:1.15;letter-spacing:-.03em;margin:0 0 8px}.au p{margin:0 0 18px}.au .fld{margin-bottom:14px}.au input{width:100%;box-sizing:border-box;padding:14px;font-size:16px;border-radius:12px}.au .btn{width:100%;justify-content:center;padding:15px;font-size:16px;border-radius:12px;margin-top:6px}.au-e{display:none;padding:12px 14px;border-radius:12px;background:var(--bad-soft,rgba(220,38,38,.12));color:var(--bad);font-weight:600;margin-bottom:14px}.au-e.on{display:block}.au-f{margin-top:22px;display:flex;flex-direction:column;gap:12px;align-items:flex-start}
+.cpt{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;padding:14px 0;border-bottom:1px solid var(--line)}.cpt:last-child{border:0}.cpt .id{flex:1 1 220px;min-width:0}.cpt .id b{display:block}.cpt .id small{color:var(--muted);overflow-wrap:anywhere}.cpt .ac{display:flex;gap:6px;flex-wrap:wrap}.cpt.off .id{opacity:.5}
+body.collab :is([data-act="delOrder"],[data-act="delReturn"],[data-act="delMvt"],[data-act="delProduct"],[data-act="newProduct"],[data-act="newProductFor"],[data-act="retBill"],[data-act="retNotify"],[data-act="recoWa"],[data-act="recoCopy"],[data-act="dlcWa"],[data-act="ecartsClear"],[data-act="ecartDel"],[data-act="consEdit"],[data-act="sopEdit"],[data-act="binsAdd"],[data-act="importOrders"],[data-act="editFee"],#embInfo b,#mthint,#reauto,#embBox>p){display:none!important}
+body.collab .lock{pointer-events:none;opacity:.55}
+.esp-h{display:flex;gap:12px;align-items:center;margin-bottom:16px}.esp-h>div:first-child{flex:1;min-width:0}.esp-h h2{margin:0;font-size:24px;letter-spacing:-.03em;overflow-wrap:anywhere}.esp-t{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-bottom:14px}.esp-t .btn{justify-content:center;padding-left:6px;padding-right:6px}.esp-low{display:flex;gap:10px;justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--line)}.esp-low:last-child{border:0}.sv-n{border:0;background:none;padding:0;color:inherit;font:inherit;text-decoration:underline;text-underline-offset:3px;cursor:pointer;overflow-wrap:anywhere;text-align:inherit}
+#ptr{display:none}
+body.portal .top{display:none}body.portal main{width:100%;box-sizing:border-box;padding-top:max(20px,env(safe-area-inset-top))}@media (min-width:900px){body.portal .kpis{grid-template-columns:repeat(4,minmax(0,1fr))}}@media (max-width:480px){.esp-t{grid-template-columns:auto auto auto auto}.esp-t .btn{font-size:14px}}
 body.role-prep .search,body.role-prep [data-act="newOrder"],body.role-prep [data-act="quickAdd"]{display:none!important}
 .role-badge{display:flex;align-items:center;gap:8px;padding:9px 12px;border-radius:10px;background:var(--warn-soft);color:var(--warn);font-weight:650;font-size:12.5px;border:0;cursor:pointer;text-align:left}
 @media (max-width:1100px){.cols{grid-template-columns:1fr}}
@@ -676,6 +685,7 @@ html{background:var(--bg);-webkit-tap-highlight-color:transparent;touch-action:m
 </div>
 <nav class="bnav" id="bnav"></nav>
 <div class="more-sheet" id="moreSheet"></div>
+<div id="auth"></div>
 <div id="modal" class="modal"></div>
 <div id="toast" class="toast"></div>
 <div id="scanui"></div>
@@ -693,7 +703,9 @@ const ds=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
 const todayStr=()=>ds(new Date());
 const addDays=(s,n)=>{const d=new Date(s+'T12:00:00');d.setDate(d.getDate()+n);return ds(d)};
 const diffDays=(a,b)=>Math.round((new Date(b+'T12:00:00')-new Date(a+'T12:00:00'))/864e5);
-const eur=n=>(Number(n)||0).toLocaleString('fr-FR',{style:'currency',currency:'EUR'});
+/* COLLAB : collaborateur connecté. Il ne reçoit aucun prix, on n'en affiche donc aucun. */
+let COLLAB=false,CLIENT=false,AUTH=false;
+const eur=n=>COLLAB?'':(Number(n)||0).toLocaleString('fr-FR',{style:'currency',currency:'EUR'});
 const num=n=>(Number(n)||0).toLocaleString('fr-FR',{maximumFractionDigits:1});
 const fd=s=>s?new Date(s+'T12:00:00').toLocaleDateString('fr-FR',{day:'numeric',month:'short'}):'—';
 const fdl=s=>s?new Date(s+'T12:00:00').toLocaleDateString('fr-FR',{day:'numeric',month:'long',year:'numeric'}):'—';
@@ -731,15 +743,16 @@ const MVT={reception:'Réception',ajustement:'Inventaire',perte:'Perte / casse'}
 const LVL={rupture:{l:'Rupture',t:'bad',o:0},now:{l:'À commander',t:'bad',o:1},soon:{l:'Bientôt',t:'warn',o:2},ok:{l:'OK',t:'ok',o:3},idle:{l:'Sans ventes',t:'',o:4}};
 const CARRIERS=['Colissimo','Mondial Relay','Chronopost','DPD','UPS','GLS','Main propre','Livraison locale'];
 const OWN='';const OWN_LABEL='Stock propre Centr Supply';const EMB='__emb';const EMB_LABEL='Consommables (emballages)';
-const QS=new URLSearchParams(location.search);const SUIVI=QS.get('suivi');const PORTAL=SUIVI?'-':QS.get('portail');let ROLE=LS.get('cs_role','admin');
+const QS=new URLSearchParams(location.search);const SUIVI=QS.get('suivi');let PORTAL=SUIVI?'-':QS.get('portail');let ROLE=LS.get('cs_role','admin');const HS=new URLSearchParams(location.hash.slice(1));
 const PREP_ROUTES=['today','picking','process','returns','stock','forecast','labels','livreur'];
 
 /* ============ état ============ */
 let CFG=LS.get('cs_cfg',{url:'',token:''});
+if(!PORTAL&&CFG.session&&CFG.moi){COLLAB=CFG.moi.role==='collab';CLIENT=CFG.moi.role==='client';if(CLIENT)PORTAL='@compte';ROLE=COLLAB?'prep':ROLE;if(COLLAB||!LS.get('cs_user',''))LS.set('cs_user',CFG.moi.nom)}
 let DB=emptyDB();
 let Q=LS.get('cs_queue',[]);
 let ROUTE=LS.get('cs_route','home'), PARAM=null;
-const F={orders:{q:'',client:'',statut:'',pay:'',month:'',ups:'',zone:''},stock:{q:'',owner:'all',lvl:''},returns:{client:'',month:'',dec:''},forecast:{owner:'all'},pick:{client:'',inc:'a_preparer'},rep:{per:'7',u:'',zw:'4'},liv:{tab:'etq',sec:'',client:'',st:'',q:''},releve:{month:todayStr().slice(0,7)}};
+const F={orders:{q:'',client:'',statut:'',pay:'',month:'',ups:'',zone:''},stock:{q:'',owner:'all',lvl:''},returns:{client:'',month:'',dec:''},forecast:{owner:'all'},pick:{client:'',inc:'a_preparer'},rep:{per:'7',u:'',zw:'4'},liv:{tab:'etq',sec:'',client:'',st:'',q:''},releve:{month:todayStr().slice(0,7)},esp:{tab:'vue',q:'',st:'',n:40}};
 const SEL=new Set();
 let SYNC={state:'local',msg:''};let PHQ={n:0,err:''};
 function emptyDB(){const o={};Object.keys(SCHEMA).forEach(k=>o[k]=[]);return o}
@@ -784,10 +797,10 @@ function persist(){saveQ();invalidate();clearTimeout(dbT);dbT=setTimeout(saveDBN
 window.addEventListener('pagehide',()=>{saveQ();if(dbT)saveDBNow()});
 document.addEventListener('visibilitychange',()=>{if(document.hidden){saveQ();if(dbT)saveDBNow();if(Q.length)flush()}else{if(Q.length)flush();photoSync()}});
 async function api(body){
-  const r=await fetch(CFG.url,{method:'POST',redirect:'follow',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(Object.assign({},body,{token:CFG.token}))});
+  const r=await fetch(CFG.url,{method:'POST',redirect:'follow',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(Object.assign({},body,CFG.session?{session:CFG.session}:{token:CFG.token}))});
   const t=await r.text();let j;
   try{j=JSON.parse(t)}catch(e){throw new Error('Réponse illisible du script (vérifie le déploiement et l’accès « Tout le monde »)')}
-  if(!j.ok)throw new Error(j.error||'Erreur du script');
+  if(!j.ok){if(j.auth)sortie(j);throw new Error(j.error||'Erreur du script')}
   return j;
 }
 function stamp(row){row.updated=nowISO();if(!row.created)row.created=row.updated}
@@ -795,9 +808,10 @@ function stamp(row){row.updated=nowISO();if(!row.created)row.created=row.updated
 const TOUCH={};let EDIT=0;
 function touch(sheet,id){TOUCH[sheet+'|'+id]=++EDIT}
 /* N'envoie que les champs réellement modifiés : une ancienne copie d'une commande ne peut plus remettre son statut à « À préparer ». */
+const PRIX_K=['montant','paiement','montant_paye','date_paiement','cout_port','prix','cout'];
 function put(sheet,row){stamp(row);const a=DB[sheet];const i=a.findIndex(x=>x.id===row.id);const old=i>=0?a[i]:null;if(i>=0)a[i]=row;else a.push(row);touch(sheet,row.id);
   if(!CFG.url)return;const sr=serRow(sheet,row);
-  if(old&&sheet!=='journal'){const so=serRow(sheet,old),d={id:sr.id};let ch=false;for(const k in sr){if(k==='id')continue;if(String(sr[k])!==String(so[k])){d[k]=sr[k];if(k!=='updated')ch=true}}if(!ch)return;d.updated=sr.updated;Q.push({action:'upsert',sheet,row:d,p:1})}
+  if(old&&sheet!=='journal'){const so=serRow(sheet,old),d={id:sr.id};let ch=false;for(const k in sr){if(k==='id'||COLLAB&&PRIX_K.includes(k))continue;if(String(sr[k])!==String(so[k])){d[k]=sr[k];if(k!=='updated')ch=true}}if(!ch)return;d.updated=sr.updated;Q.push({action:'upsert',sheet,row:d,p:1})}
   else Q.push({action:'upsert',sheet,row:sr})}
 function save(sheet,row){const o=DB[sheet].find(x=>x.id===row.id);const msg=describe(sheet,o?{...o}:null,row);put(sheet,row);logEntry(sheet,row.id,msg);persist();render();flush();if(sheet==='commandes'&&grilleOf(client(row.client_id)))setTimeout(()=>{if(stkAuto())render()},0)}
 function saveMany(items,label){const msgs=items.length<=20?items.map(([s,r])=>{const o=DB[s].find(x=>x.id===r.id);return[s,r.id,describe(s,o?{...o}:null,r)]}):null;
@@ -808,9 +822,10 @@ function removeRow(sheet,id){const o=DB[sheet].find(x=>x.id===id);if(o&&sheet!==
 let flushing=false,flushAgain=false;
 async function sendOps(b){const j=await api({action:'bulk',ops:b});
   /* lignes modifiées ici mais absentes de la Sheet (supprimées ailleurs / jamais arrivées) : on renvoie la ligne complète */
-  (j.missing||[]).forEach(m=>{const r=DB[m.sheet]&&DB[m.sheet].find(x=>x.id===String(m.id));if(r)Q.push({action:'upsert',sheet:m.sheet,row:serRow(m.sheet,r)})})}
+  (j.missing||[]).forEach(m=>{const r=DB[m.sheet]&&DB[m.sheet].find(x=>x.id===String(m.id));if(r)Q.push({action:'upsert',sheet:m.sheet,row:serRow(m.sheet,r)})});
+  if(j.refus&&COLLAB){toast('Modification réservée à l’administrateur');setTimeout(()=>pull(false,true),300)}}
 async function flush(){
-  if(!CFG.url)return;if(flushing){flushAgain=true;return}
+  if(!CFG.url||AUTH||CLIENT)return;if(flushing){flushAgain=true;return}
   if(!Q.length){if(SYNC.state!=='err')setSync('ok');return}
   flushing=true;setSync('busy');
   try{do{flushAgain=false;while(Q.length){const b=Q.slice(0,200);await sendOps(b);Q.splice(0,b.length);saveQ()}}while(flushAgain&&Q.length);setSync('ok');photoSync()}
@@ -835,7 +850,7 @@ function mergeSince(j,keep){const out=emptyDB();Object.keys(SCHEMA).forEach(sh=>
     out[sh]=[...m.values()];if(sh==='journal'&&out[sh].length>2000)out[sh]=out[sh].slice(-2000)});return out}
 let pulling=false,lastPull=0;
 async function pull(showToast,forceFull){
-  if(!CFG.url||pulling)return;
+  if(!CFG.url||pulling||AUTH||PORTAL)return;
   if(Q.length)await flush();
   if(Q.length||flushing)return;
   pulling=true;setSync('busy');const e0=EDIT;
@@ -845,7 +860,7 @@ async function pull(showToast,forceFull){
     const keep=keepFn(e0);SRV=Number(j.v)||0;LS.set('cs_srv',SRV);
     DB=full?mergeFull(normDB(j.data),keep):mergeSince(j,keep);
     if(j.now){LS.set('cs_since',j.now);if(full)LS.set('cs_fullT',Date.now())}else LS.del('cs_since');
-    lastPull=Date.now();persist();setSync(Q.length?'busy':'ok');stkAuto();purgeAuto();if(showToast)renderKeep();else softRender();if(showToast)toast('Données à jour');if(Q.length)flush()}
+    lastPull=Date.now();persist();setSync(Q.length?'busy':'ok');if(j.moi&&j.moi.id&&CFG.moi&&j.moi.nom!==CFG.moi.nom){CFG.moi=j.moi;LS.set('cs_cfg',CFG)}stkAuto();facturerCollab();purgeAuto();if(showToast)renderKeep();else softRender();if(showToast)toast('Données à jour');if(Q.length)flush()}
   catch(e){setSync('err',netMsg(e))}
   finally{pulling=false}
 }
@@ -1100,7 +1115,7 @@ function stkRow(cid,m){const B=stkBillData(cid,m),id=stkFeeId(cid,m),cur=DB.frai
   if(cur&&cur.paiement==='paye'&&B.tot>cur.montant+0.004)row.paiement='partiel';
   if(cur&&cur.montant===row.montant&&cur.libelle===row.libelle&&cur.notes===row.notes&&cur.date===row.date&&cur.paiement===row.paiement)return null;return{row}}
 /* Ajoute / met à jour tout seul la ligne de stockage de chaque mois sur la note du client */
-function stkAuto(){const now=todayStr().slice(0,7);let n=0;let lim=now;for(let k=0;k<12;k++)lim=prevMonth(lim);
+function stkAuto(){if(COLLAB||PORTAL)return 0;const now=todayStr().slice(0,7);let n=0;let lim=now;for(let k=0;k<12;k++)lim=prevMonth(lim);
   DB.clients.filter(c=>grilleOf(c)).forEach(c=>{let m=DB.commandes.filter(o=>o.client_id===c.id).map(o=>o.date.slice(0,7)).concat((grilleOf(c).forfaits||[]).map(f=>f.depuis||now)).sort()[0]||now;if(m<lim)m=lim;let gd=0;
     while(m<=now&&gd++<24){grilleRows(c.id,m).forEach(r=>{const cur=DB.frais.find(x=>x.id===r.id);if(!r.ok){if(cur&&cur.paiement!=='paye'){DB.frais=DB.frais.filter(x=>x.id!==r.id);if(CFG.url)Q.push({action:'delete',sheet:'frais',id:r.id});n++}return}
       const row=Object.assign(cur?{...cur}:{id:r.id,paiement:'non',montant_paye:0,date_paiement:''},{date:r.date,client_id:c.id,libelle:r.libelle,qte:1,pu:r.montant,montant:r.montant,auto:r.auto,notes:r.notes});
@@ -1308,7 +1323,7 @@ function modal(title,body,{onSubmit,wide,foot,onMount}={}){
   m.classList.add('open');
   const f=$('#mf');
   f.onsubmit=e=>{e.preventDefault();onSubmit&&onSubmit(Object.fromEntries(new FormData(f)),f,e.submitter)};
-  onMount&&onMount(f);
+  onMount&&onMount(f);if(COLLAB)collabForm(f);
   labelCells(m);fillLocalThumbs(m);
   if(!matchMedia('(max-width:860px)').matches)setTimeout(()=>{const a=f.querySelector('[autofocus]');if(a)a.focus()},40);
   return f;
@@ -1340,7 +1355,7 @@ function renderNav(){const c=navCounts();const cur=ROUTE==='client'?'clients':RO
   const side=items.filter(([k])=>k!=='today');$('#nav').innerHTML=NAV_G.map(([g,ks])=>{const its=side.filter(([k])=>ks.includes(k));return its.length?`<div class="nav-g">${g}</div>`+its.map(btn).join(''):''}).join('')+side.filter(([k])=>!NAV_G.some(([,ks])=>ks.includes(k))).map(btn).join('');
   const main=ROLE==='prep'?MOB_MAIN_PREP:MOB_MAIN,rest=items.filter(([k])=>!main.includes(k)),restCnt=rest.reduce((a,[k])=>a+(c[k]?1:0),0);
   $('#bnav').innerHTML=items.filter(([k])=>main.includes(k)).sort((a,b)=>main.indexOf(a[0])-main.indexOf(b[0])).map(btn).join('')+`<button class="nv ${rest.some(([k])=>k===cur)?'on':''}" data-act="moreNav"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICON.more}</svg><span>Plus</span>${restCnt?`<span class="cnt">${restCnt}</span>`:''}</button>`;
-  $('#moreSheet').innerHTML=`<div class="in">${rest.map(btn).join('')}<button class="nv" data-act="theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg><span>Thème</span></button>${ROLE==='prep'?'<button class="nv" data-act="roleExit">🔒<span>Quitter préparateur</span></button>':''}</div>`}
+  $('#moreSheet').innerHTML=`<div class="in">${rest.map(btn).join('')}<button class="nv" data-act="theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg><span>Thème</span></button>${CFG.session&&CFG.moi?'<button class="nv" data-act="monCompte">👤<span>Mon compte</span></button>':''}${ROLE==='prep'&&!COLLAB?'<button class="nv" data-act="roleExit">🔒<span>Quitter préparateur</span></button>':''}</div>`}
 function renderSync(){const s=SYNC;const ph=PHQ.n?` · 📷 ${PHQ.n} photo(s) à envoyer`:'';const txt={local:'Mode local (ce navigateur)',ok:'Tout est enregistré',busy:'Enregistrement…'+(Q.length?` (${Q.length})`:''),err:'Hors ligne'+(Q.length?` · ${Q.length} modif. en attente`:'')}[s.state]+ph;const html=`<span class="dot ${s.state}${ph&&s.state==='ok'?' busy':''}"></span><span>${txt}</span>`;$$('.sync-ind').forEach(e=>e.innerHTML=html);$('#sync').innerHTML=html}
 function renderBanner(){let b='';if(PORTAL){$('#banner').innerHTML='';return}
   if(!CFG.url)b=`<div class="banner noprint">${LS.get('cs_demo',false)?'<b>Données de démonstration.</b> Explore librement, puis':'<b>Mode local :</b> les données restent dans ce navigateur.'} connecte ta Google Sheet pour les partager et les sauvegarder. <button class="btn sm" data-act="go" data-r="settings">Connecter</button></div>`;
@@ -1351,10 +1366,11 @@ function renderBanner(){let b='';if(PORTAL){$('#banner').innerHTML='';return}
   $('#banner').innerHTML=b}
 function go(r,p){$('#moreSheet')?.classList.remove('open');document.body.classList.remove('search-open');ROUTE=r;PARAM=p??null;SEL.clear();if(r!=='client')LS.set('cs_route',r);render();window.scrollTo(0,0)}
 function render(){
+  if(AUTH)return;document.body.classList.toggle('collab',COLLAB);
   if(PORTAL)ROUTE='portal';
   else if(ROLE==='prep'&&!PREP_ROUTES.includes(ROUTE))ROUTE='picking';
   if(LIV_ROUTES.includes(ROUTE)&&!livOn())ROUTE=ROLE==='prep'?'picking':'home';
-  document.body.classList.toggle('role-prep',ROLE==='prep');const rb=$('#roleBox');if(rb)rb.innerHTML=ROLE==='prep'?'<button class="role-badge" data-act="roleExit">🔒 Mode préparateur · quitter</button>':'';
+  document.body.classList.toggle('role-prep',ROLE==='prep');const rb=$('#roleBox');if(rb)rb.innerHTML=CFG.session&&CFG.moi?`<button class="nv" data-act="monCompte">👤<span>${h(CFG.moi.nom)}</span></button>`+(ROLE==='prep'&&!COLLAB?'<button class="role-badge" data-act="roleExit">🔒 Mode préparateur · quitter</button>':''):ROLE==='prep'?'<button class="role-badge" data-act="roleExit">🔒 Mode préparateur · quitter</button>':'';
   if(ROUTE==='client'&&!client(PARAM))ROUTE='clients';
   document.body.classList.toggle('r-today',ROUTE==='today');
   const v=(VIEWS[ROUTE]||VIEWS.home)();
@@ -1585,7 +1601,9 @@ const REP_PER={'1':'Aujourd’hui','7':'7 derniers jours','30':'30 derniers jour
 function repRange(per){const t=todayStr();if(per==='m')return[t.slice(0,8)+'01',t];if(per==='pm'){const d=new Date(t.slice(0,8)+'01T12:00:00');d.setMonth(d.getMonth()-1);const a=d.toISOString().slice(0,10);d.setMonth(d.getMonth()+1);d.setDate(0);return[a,d.toISOString().slice(0,10)]}return[addDays(t,-(Number(per)-1)),t]}
 const hm=min=>{min=Math.round(min||0);return min<60?min+' min':Math.floor(min/60)+' h '+String(min%60).padStart(2,'0')};
 const sRevL=x=>x.revL!=null?x.revL:(x.rev||0);
-function repData(per,u){const [a,b]=repRange(per);const ss=sessions().filter(x=>x.d>=a&&x.d<=b&&(!u||x.u===u));
+/* Session d'un collaborateur : il n'a pas les montants, on estime avec la moyenne par commande de chaque client */
+function sessRev(x,avg){if(x.rev!=null||!x.cl)return x;let rev=0,revL=0;for(const c in x.cl){if(!(c in avg)){const L=DB.commandes.filter(o=>o.client_id===c&&o.statut!=='annulee').slice(-200);avg[c]=L.length?L.reduce((s,o)=>s+(Number(o.montant)||0),0)/L.length:0}rev+=avg[c]*x.cl[c];if(isLogi(client(c)))revL+=avg[c]*x.cl[c]}return{...x,rev:round2(rev),revL:round2(revL)}}
+function repData(per,u){const [a,b]=repRange(per),avg={};const ss=sessions().filter(x=>x.d>=a&&x.d<=b&&(!u||x.u===u)).map(x=>sessRev(x,avg));
   const min=ss.reduce((s,x)=>s+(x.min||0),0),cmd=ss.reduce((s,x)=>s+(x.cmd||0),0),art=ss.reduce((s,x)=>s+(x.art||0),0),rev=round2(ss.reduce((s,x)=>s+sRevL(x),0)),revV=round2(ss.reduce((s,x)=>s+(x.rev||0)-sRevL(x),0)),hrs=min/60,th=costs().th||0,cost=round2(hrs*th);
   const exp=DB.commandes.filter(o=>{if(o.statut==='annulee')return false;const d=expDate(o);return d&&d>=a&&d<=b});
   return{a,b,ss,min,cmd,art,rev,revV,hrs,th,cost,cph:hrs?cmd/hrs:0,aph:hrs?art/hrs:0,eph:hrs?rev/hrs:0,mph:hrs&&th?(rev-cost)/hrs:null,exp,expRev:round2(exp.filter(o=>isLogi(client(o.client_id))).reduce((s,o)=>s+(Number(o.montant)||0),0)),expV:round2(exp.filter(o=>!isLogi(client(o.client_id))).reduce((s,o)=>s+(Number(o.montant)||0),0))}}
@@ -1666,7 +1684,7 @@ function vReturns(){
         return g.rs.map((r,i)=>`<tr>${i===0?`<td rowspan="${n}" class="nowrap">${fd(r.date)}</td><td rowspan="${n}">${h(cname(r.client_id))}</td><td rowspan="${n}" class="small">${o?`<button class="link" data-act="editOrder" data-id="${o.id}">${h(o.numero)}</button>`:'—'}</td><td rowspan="${n}" class="small">${h(r.motif)}</td>`:''}
           <td><button class="link" data-act="editReturn" data-id="${r.id}">${h(pname(r.produit_id))}</button></td><td class="r">${r.qte}</td><td>${pill(ETATS[r.etat][0],ETATS[r.etat][1])}</td>
           <td>${r.decision==='attente'?decBtns(r):pill(DECI[r.decision][0],DECI[r.decision][1],`data-act="editReturn" data-id="${r.id}"`)}</td>
-          ${i===0?`<td rowspan="${n}" class="r nowrap">${DB.frais.some(x=>x.id==='fr_'+g.k)?pill('✓ '+eur(DB.frais.find(x=>x.id==='fr_'+g.k).montant)+' facturé','ok'):`<button class="btn sm" data-act="retBill" data-id="${g.k}">+ ${eur(prices(c).retour)}</button>`} <button class="btn sm ghost" data-act="retNotify" data-id="${g.k}" title="${c?.telephone?'Envoyer le récap sur WhatsApp':'Copier le récap'}">${c?.telephone?'Prévenir':'Copier'}</button></td>`:''}</tr>`).join('')}).join('')}
+          ${i===0&&COLLAB?`<td rowspan="${n}"></td>`:i===0?`<td rowspan="${n}" class="r nowrap">${DB.frais.some(x=>x.id==='fr_'+g.k)?pill('✓ '+eur(DB.frais.find(x=>x.id==='fr_'+g.k).montant)+' facturé','ok'):`<button class="btn sm" data-act="retBill" data-id="${g.k}">+ ${eur(prices(c).retour)}</button>`} <button class="btn sm ghost" data-act="retNotify" data-id="${g.k}" title="${c?.telephone?'Envoyer le récap sur WhatsApp':'Copier le récap'}">${c?.telephone?'Prévenir':'Copier'}</button></td>`:''}</tr>`).join('')}).join('')}
     </tbody></table>`:emptyState(DB.retours.length?'Aucun retour avec ces filtres':'Aucun retour enregistré','Entre le n° de commande : les produits se remplissent tout seuls. « Remis en stock » réintègre les articles.')}</div>
     <div class="cols" style="grid-template-columns:1fr 1fr">
       <div class="card"><div class="card-h"><h2>Motifs (90 j)</h2></div><div class="card-b">${Object.keys(byM).length?Object.entries(byM).sort((a,b)=>b[1]-a[1]).map(([k,v])=>`<div class="hbar"><span class="trunc">${h(k)}</span><span class="t"><i style="width:${v/mxM*100}%"></i></span><b class="r">${v}</b></div>`).join(''):'<span class="muted">—</span>'}</div></div>
@@ -1754,7 +1772,7 @@ function vClient(){
   const html=`
   <div class="toolbar noprint"><button class="btn ghost sm" data-act="go" data-r="clients">← Clients</button>
     <span class="muted">${h(c.type)}${c.contact?' · '+h(c.contact):''}${c.telephone?' · '+h(c.telephone):''}${c.email?' · '+h(c.email):''}</span>
-    <div class="sp"><button class="btn sm ghost" data-act="portalLink" data-id="${c.id}">${c.portail?'🔗 Lien client':'🔗 Créer le lien client'}</button><button class="btn sm ghost" data-act="reportImg" data-id="${c.id}">📊 Rapport image</button><button class="btn sm" data-act="editClient" data-id="${c.id}">Modifier / prix</button><button class="btn sm" data-act="importOrders" data-id="${c.id}">⤒ Importer CSV</button><button class="btn sm primary" data-act="newOrderFor" data-id="${c.id}">+ Commande</button></div></div>
+     <div class="sp"><button class="btn sm ghost" data-act="cptClient" data-id="${c.id}">👤 Accès client</button><button class="btn sm ghost" data-act="portalLink" data-id="${c.id}">${c.portail?'🔗 Lien client':'🔗 Créer le lien client'}</button><button class="btn sm ghost" data-act="reportImg" data-id="${c.id}">📊 Rapport image</button><button class="btn sm" data-act="editClient" data-id="${c.id}">Modifier / prix</button><button class="btn sm" data-act="importOrders" data-id="${c.id}">⤒ Importer CSV</button><button class="btn sm primary" data-act="newOrderFor" data-id="${c.id}">+ Commande</button></div></div>
   <div class="kpis">
     ${kpi('Commandes traitées',live.length,`${num(live.reduce((s,o)=>s+qtyOf(o),0))} articles`)}
     ${kpi('Ce mois',live.filter(o=>o.date.startsWith(t.slice(0,7))).length,`${num(live.filter(o=>o.date.startsWith(t.slice(0,7))).reduce((s,o)=>s+qtyOf(o),0))} articles`)}
@@ -1864,7 +1882,7 @@ async function photoSave(o,data){const k=uid('ph'),t=new Date().toISOString(),u=
   const cur=findO(o.id)||o;save('commandes',{...cur,photos:[...(cur.photos||[]),{k,t,u}]});PHQ.n++;renderSync();photoSync();return k}
 let phSyncing=false,phAgain=false;const PH_MEM=[];
 async function phCount(){try{PHQ.n=(await PDB.all()).length+PH_MEM.length}catch(e){PHQ.n=PH_MEM.length}renderSync();return PHQ.n}
-async function photoSync(){if(!CFG.url||!navigator.onLine)return;if(phSyncing){phAgain=true;return}phSyncing=true;phAgain=false;let n=0,failed=false;
+async function photoSync(){if(!CFG.url||AUTH||CLIENT||!navigator.onLine)return;if(phSyncing){phAgain=true;return}phSyncing=true;phAgain=false;let n=0,failed=false;
   try{let st=[];try{st=await PDB.all()}catch(e){}const items=st.concat(PH_MEM).sort((a,b)=>a.t.localeCompare(b.t));PHQ.n=items.length;renderSync();
     for(const it of items){const o=findO(it.oid);
       /* commande pas encore connue ici : on garde la photo (jamais supprimée sans avoir été envoyée), sauf très vieille */
@@ -2380,21 +2398,106 @@ function sopEditForm(){
 }
 
 /* ============ VUE : Portail client (lecture seule) ============ */
-function vPortal(){
-  const c=DB.clients[0];if(!c)return{title:'Lien client',html:`<div class="card">${emptyState('Chargement…')}</div>`};
-  const t=todayStr(),m=t.slice(0,7),d90=addDays(t,-89),live=DB.commandes.filter(o=>o.statut!=='annulee');
-  const ds=delayStats(c.id,30),sold90=live.filter(o=>o.date>=d90).reduce((s,o)=>s+qtyOf(o),0),ret90=DB.retours.filter(r=>r.date>=d90).reduce((s,r)=>s+r.qte,0);
-  const prods=DB.produits.filter(p=>p.client_id===c.id&&p.actif),r=releveData(c.id,m);
-  const html=`<div class="releve-head" style="margin-bottom:16px"><div class="brand" style="padding:0"><div class="logo">CS</div><div><b>Centr Supply</b><small>Espace ${h(c.nom)} · mis à jour le ${fdl(t)}</small></div></div></div>
-  <div class="kpis">${kpi('Commandes ce mois',live.filter(o=>o.date.startsWith(m)).length)}${kpi('En préparation',live.filter(o=>['a_preparer','preparee'].includes(o.statut)).length)}${kpi('Délai d’expédition (30 j)',fmtDelay(ds.avg),ds.n?`${num(ds.j1*100)} % à J+1 max`:'')}${kpi('Taux de retour (90 j)',sold90?num(ret90/sold90*100)+' %':'—')}${isLogi(c)?kpi('Note du mois',eur(r.total),r.rest>0?`reste ${eur(r.rest)}`:'réglée','',''):''}</div>
-  <div class="cols"><div class="card"><div class="card-h"><h2>Dernières commandes</h2></div><div class="tbl"><table><thead><tr><th>Date</th><th>N°</th><th>Articles</th><th>Statut</th><th>Suivi</th></tr></thead><tbody>${DB.commandes.slice().sort((a,b)=>b.date.localeCompare(a.date)).slice(0,25).map(o=>`<tr><td class="nowrap">${fd(o.date)}</td><td>${h(o.numero)}</td><td class="small"><div class="trunc" style="max-width:260px">${h(lignesTxt(o,3))}</div></td><td>${pill(ST[o.statut][0],ST[o.statut][1])}</td><td class="small">${h(o.suivi||'')}</td></tr>`).join('')}</tbody></table></div></div>
-  <div class="stack"><div class="card"><div class="card-h"><h2>Votre stock</h2></div><div class="tbl"><table><tbody>${prods.map(p=>{const f=forecast(p),nl=nextLot(p.id);return`<tr><td>${h(p.nom)}${nl?`<br>${dlcPill(nl)}`:''}</td><td class="r"><b class="${f.st<=0?'neg':''}">${num(f.st)}</b></td><td class="r small muted">${isFinite(f.days)?'≈ '+Math.round(f.days)+' j':'—'}</td><td>${pill(LVL[f.lvl].l,LVL[f.lvl].t)}${f.reco&&['rupture','now','soon'].includes(f.lvl)?`<br><span class="small muted">réassort conseillé : ${f.reco} u.</span>`:''}</td></tr>`}).join('')||'<tr><td class="muted">Aucun produit</td></tr>'}</tbody></table></div></div>
-  ${hasProv(c.id)?provCard(c,true):''}
-  ${hasCons(c)?`<div class="card"><div class="card-h"><h2>Vos consignes de préparation</h2><span class="muted small">à valider avec nous</span></div><div class="card-b">${stepsHtml(c)}</div></div>`:''}
-  <div class="card"><div class="card-h"><h2>Retours</h2></div><div class="tbl"><table><tbody>${DB.retours.slice().sort((a,b)=>b.date.localeCompare(a.date)).slice(0,20).map(x=>`<tr><td class="nowrap">${fd(x.date)}</td><td>${h(pname(x.produit_id))} ×${x.qte}</td><td>${pill(ETATS[x.etat][0],ETATS[x.etat][1])}</td><td>${pill(DECI[x.decision][0],DECI[x.decision][1])}</td></tr>`).join('')||'<tr><td class="muted">Aucun retour</td></tr>'}</tbody></table></div></div></div></div>
-  <p class="muted small" style="text-align:center;margin-top:20px">Page en lecture seule · Centr Supply · WhatsApp 07 75 75 81 21</p>`;
-  return{title:'Espace '+c.nom,html};
-}
+/* ============ COMPTES (v32) ============
+   Le mot de passe ne quitte jamais l'appareil : on envoie une clé calculée à partir de lui. Les droits sont appliqués par Code.gs ; ici, on ne fait que l'affichage. */
+const API_RE=/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/;
+const ROLES={admin:['Admin','accent'],collab:['Collaborateur','info'],client:['Client','']};
+const ESP_ACT=['espTab','espMore','espSync','espCopy','monCompte','logout','close','theme','lienCo'];
+const COLLAB_NON=['newOrder','newOrderFor','delOrder','delReturn','delMvt','delProduct','newProduct','newProductFor','retBill','editFee','delFee','ecartsClear','ecartDel','consEdit','sopEdit','binsAdd','importOrders','newClient','editClient','portalLink','livOne','livEtq','livDel','trNew','trEdit','trDel','exportJson','disconnect'];
+let CPT=[];
+async function cleDe(email,mdp){if(!window.crypto||!crypto.subtle)throw new Error('Ouvrez l’app avec son adresse https://');const E=new TextEncoder(),k=await crypto.subtle.importKey('raw',E.encode(mdp.normalize('NFKC')),'PBKDF2',false,['deriveBits']);
+  const b=await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt:E.encode('centr-ops:'+email.trim().toLowerCase()),iterations:310000},k,256);return[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('')}
+async function appel(url,body){let r;try{r=await(await fetch(url,{method:'POST',redirect:'follow',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(body)})).json()}catch(e){throw new Error('Connexion impossible. Vérifiez votre réseau, puis réessayez.')}
+  if(!r.ok)throw new Error(/invalide/i.test(r.error||'')&&/^(connexion|invitation)/.test(body.action)&&!r.v&&/Clé/.test(r.error)?'Le script Google n’est pas à jour : colle le nouveau Code.gs.':r.error||'Erreur');return r}
+const mdpOk=(a,b)=>a.length<10?'Choisissez au moins 10 caractères.':a!==b?'Les deux mots de passe sont différents.':'';
+const lienConnexion=()=>`${location.origin}${location.pathname}#connexion&api=${encodeURIComponent(CFG.url)}`;
+/* Efface de l'appareil tout ce qui appartient à la personne connectée (garde le thème et l'adresse) */
+function oublier(q){clearTimeout(dbT);dbT=null;DB=emptyDB();if(!q)Q=[];const keep=['cs_theme','cs_scanmode','cs_phcam','cs_cfg'].concat(q?['cs_queue','cs_qui']:[]);try{Object.keys(localStorage).filter(k=>k.startsWith('cs_')&&!keep.includes(k)).forEach(k=>localStorage.removeItem(k))}catch(e){}}
+/* Le serveur a refusé la session : expirée (on garde les envois en attente), coupée (on efface tout), ou ancienne clé coupée */
+function sortie(j){if(AUTH)return;const u=CFG.url,mail=CFG.moi?CFG.moi.email:'';oublier(j.auth!=='coupe');CFG={url:u,token:''};LS.set('cs_cfg',CFG);authLogin(j.error,'',mail)}
+function entrer(url,j){const qui=j.moi.id,avant=LS.get('cs_qui','');/* file d'attente : gardée pour la même personne, ou pour un admin qui passe de la clé au compte */
+  const garde=Q.length&&(avant===qui||!avant&&j.moi.role==='admin');if(Q.length&&!garde&&!confirm(`${Q.length} modification(s) de l’utilisateur précédent ne sont pas encore envoyées et seront perdues. Continuer ?`))return false;
+  const q=garde?Q:[];oublier(garde);Q=q;CFG={url,session:j.session,moi:j.moi};LS.set('cs_cfg',CFG);LS.set('cs_queue',Q);LS.set('cs_qui',qui);LS.set('cs_user',j.moi.nom);history.replaceState(null,'',location.pathname);location.reload();return true}
+function authPage(html){AUTH=true;closeModal();document.body.classList.add('auth');$('#auth').innerHTML=`<div class="au"><div class="au-l">Centr.</div>${html}</div>`;const e=$('#auth .au-e');return m=>{if(e){e.textContent=m||'';e.classList.toggle('on',!!m)}}}
+async function authTry(btn,err,f){const t=btn.textContent;btn.disabled=true;btn.textContent='Un instant…';err('');try{await f()}catch(e){err(e.message)}finally{btn.disabled=false;btn.textContent=t}}
+function authLogin(msg,api,mail){const url=api||CFG.url||'',neuf=!CFG.url&&!api;
+  const err=authPage(`<h1>Connexion</h1><p class="muted">Accédez à votre espace Centr Supply.</p><div class="au-e"></div><form id="auf">${url?'':field('Lien de connexion <span class="muted">(reçu de Centr Supply)</span>',inp('lien','','required autocapitalize="off" spellcheck="false" placeholder="https://…#connexion…"'))}
+    ${field('E-mail',inp('email',mail||'','type="email" required autocomplete="username" autocapitalize="off" inputmode="email"'))}${field('Mot de passe',inp('mdp','','type="password" required autocomplete="current-password"'))}<button class="btn primary">Se connecter</button></form>
+    <div class="au-f"><span class="muted small">Mot de passe oublié ? Demandez un nouveau lien à Centr Supply.</span><button type="button" class="link" id="auk">J’ai une clé d’accès</button>${neuf?'<button type="button" class="link" id="aud">Voir la démonstration</button>':''}</div>`);if(msg)err(msg);
+  $('#auf').onsubmit=e=>{e.preventDefault();const d=Object.fromEntries(new FormData(e.target));authTry(e.target.querySelector('.btn'),err,async()=>{let u=url;if(!u){const t=d.lien.trim(),m=/api=([^&]+)/.exec(t);u=m?decodeURIComponent(m[1]):t;if(!API_RE.test(u))throw new Error('Ce lien de connexion n’est pas complet. Copiez-le en entier.')}
+    entrer(u,await appel(u,{action:'connexion',email:d.email,cle:await cleDe(d.email,d.mdp)}))})};
+  $('#auk').onclick=()=>authCle(url);if($('#aud'))$('#aud').onclick=()=>{DB=demoDB();LS.set('cs_demo',true);persist();saveDBNow();location.reload()}}
+function authCle(u){const err=authPage(`<h1>Clé d’accès</h1><p class="muted">Pour l’administrateur : l’URL du script et la clé affichée par <code>setup()</code>.</p><div class="au-e"></div><form id="auf">${field('URL du script',inp('url',u||'','required placeholder="https://script.google.com/…/exec"'))}${field('Clé d’accès',inp('token','','type="password" required autocomplete="off"'))}<button class="btn primary">Continuer</button></form><div class="au-f"><button type="button" class="link" id="aub">← Connexion par e-mail</button></div>`);
+  $('#aub').onclick=()=>authLogin('',API_RE.test(u||'')?u:'');$('#auf').onsubmit=e=>{e.preventDefault();const d=Object.fromEntries(new FormData(e.target)),url=d.url.trim(),token=d.token.trim();authTry(e.target.querySelector('.btn'),err,async()=>{await appel(url,{action:'ping',token});
+    const qui=LS.get('cs_qui','');if(qui&&Q.length&&!confirm(`${Q.length} modification(s) en attente sur cet appareil seront envoyées avec cette clé. Continuer ?`))return;oublier(true);CFG={url,token};LS.set('cs_cfg',CFG);LS.del('cs_qui');location.reload()})}}
+async function authInvite(jeton,url){const err=authPage('<div class="au-e"></div><p class="muted" id="aui">Ouverture de votre invitation…</p>');if(!API_RE.test(url))return err('Ce lien n’est pas complet. Copiez-le en entier, puis réessayez.');
+  let i;try{i=await appel(url,{action:'invitation',jeton})}catch(e){$('#aui').textContent='';return err(e.message)}
+  const moi=CFG.session&&CFG.moi&&CFG.moi.email!==i.email?CFG.moi.nom:CFG.token?'la clé d’accès':'';
+  const er=authPage(`<h1>Bienvenue ${h(i.nom)}</h1><p class="muted">Choisissez le mot de passe de votre accès ${h((ROLES[i.role]||[''])[0].toLowerCase())}.</p>${moi?`<div class="banner warn">Cet appareil est déjà connecté avec ${h(moi)}. Ouvrez plutôt ce lien sur l’appareil de ${h(i.nom)}.</div>`:''}<div class="au-e"></div><form id="auf">${field('E-mail',inp('email',i.email,'type="email" readonly autocomplete="username"'))}${field('Mot de passe <span class="muted">(10 caractères minimum)</span>',inp('m1','','type="password" required autocomplete="new-password"'))}${field('Encore une fois',inp('m2','','type="password" required autocomplete="new-password"'))}<button class="btn primary">Activer mon accès</button></form>`);
+  $('#auf').onsubmit=e=>{e.preventDefault();const d=Object.fromEntries(new FormData(e.target)),x=mdpOk(d.m1,d.m2);if(x)return er(x);authTry(e.target.querySelector('.btn'),er,async()=>{const j=await appel(url,{action:'invitationOk',jeton,cle:await cleDe(i.email,d.m1)});
+    const l=`${location.origin}${location.pathname}#connexion&api=${encodeURIComponent(url)}`;authPage(`<h1>C’est prêt ✓</h1><p>Votre accès est activé.</p><p class="muted small">Pour l’installer sur votre téléphone : Partager → Sur l’écran d’accueil. À la première ouverture, l’app demande votre lien de connexion : copiez-le maintenant.</p><button class="btn" id="aul">Copier le lien de connexion</button><button class="btn primary" id="auo">Ouvrir mon espace</button>`);$('#aul').onclick=()=>copy(l);$('#auo').onclick=()=>entrer(url,j)})}}
+async function logout(){if(Q.length)await flush();if((Q.length||PHQ.n)&&!confirm(`${Q.length+PHQ.n} élément(s) pas encore envoyé(s) seront perdus sur cet appareil. Se déconnecter quand même ?`))return;try{await api({action:'deconnexion'})}catch(e){}const u=CFG.url;oublier();CFG={url:u,token:''};LS.set('cs_cfg',CFG);LS.set('cs_queue',[]);location.reload()}
+function monCompte(){const m=CFG.moi;if(!m)return;modal('Mon compte',`<p style="margin-top:0"><b>${h(m.nom)}</b><br><span class="muted">${h(m.email)} · ${h(ROLES[m.role][0])}</span></p><div class="lines-h"><b>Changer de mot de passe</b></div><div class="grid2"><input type="email" value="${h(m.email)}" autocomplete="username" hidden>${field('Mot de passe actuel',inp('a','','type="password" autocomplete="current-password" required'),'span2')}${field('Nouveau (10 caractères minimum)',inp('m1','','type="password" autocomplete="new-password" required'))}${field('Encore une fois',inp('m2','','type="password" autocomplete="new-password" required'))}</div>`,
+  {foot:'<button type="button" class="btn ghost danger left" data-act="logout">Se déconnecter</button><button type="button" class="btn ghost" data-act="close">Fermer</button><button class="btn primary">Changer</button>',async onSubmit(d){const x=mdpOk(d.m1,d.m2);if(x)return toast(x);try{await api({action:'motdepasse',ancien:await cleDe(m.email,d.a),nouveau:await cleDe(m.email,d.m1)});closeModal();toast('Mot de passe changé ✓')}catch(e){toast(e.message)}}})}
+/* --- Réglages : liste des comptes --- */
+async function cptDraw(){const box=$('#cptBox');if(!box)return;const add=$('#cptAdd');
+  if(!CFG.url){box.innerHTML='<p class="muted" style="margin:0">Connecte d’abord ta Google Sheet ci-dessous.</p>';return}
+  if(SRV&&SRV<32||!SRV&&SYNC.state==='ok'){box.innerHTML='<p style="margin:0"><b>Mets d’abord à jour Code.gs</b> dans Apps Script (Nouvelle version), puis synchronise.</p>';return}
+  if(!CFG.session){box.innerHTML=`<p>Crée ton compte administrateur. Ensuite, tu pourras inviter tes collaborateurs et tes clients.</p><form id="cpt1" class="grid2">${field('Ton nom',inp('nom',LS.get('cs_user','')==='—'?'':LS.get('cs_user',''),'required'))}${field('E-mail',inp('email','','type="email" required autocomplete="username"'))}${field('Mot de passe <span class="muted">(10 caractères minimum)</span>',inp('m1','','type="password" required autocomplete="new-password"'))}${field('Encore une fois',inp('m2','','type="password" required autocomplete="new-password"'))}<div class="span2" style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn primary">Créer mon compte admin</button><button type="button" class="btn ghost" data-act="cptLogin">J’ai déjà un compte</button></div></form>`;
+    $('#cpt1').onsubmit=async e=>{e.preventDefault();const d=Object.fromEntries(new FormData(e.target)),x=mdpOk(d.m1,d.m2),b=e.target.querySelector('.btn');if(x)return toast(x);b.disabled=true;try{if(Q.length)await flush();const c=await api({action:'compteSauver',nom:d.nom,email:d.email,role:'admin'}),l=await api({action:'compteLien',id:c.id}),j=await api({action:'invitationOk',jeton:l.jeton,cle:await cleDe(d.email,d.m1)});CFG={url:CFG.url,session:j.session,moi:j.moi};LS.set('cs_cfg',CFG);LS.set('cs_qui',j.moi.id);LS.set('cs_user',j.moi.nom);render();toast('Compte admin créé ✓')}catch(err){toast(err.message);b.disabled=false}};return}
+  let j;try{j=await api({action:'comptes'})}catch(e){if($('#cptBox')===box)box.innerHTML=`<p class="muted">${h(e.message)}</p>`;return}
+  if($('#cptBox')!==box)return;CPT=j.comptes;if(add)add.innerHTML='<button class="btn primary" data-act="cptNew">+ Inviter</button>';const moi=CFG.moi.id;
+  box.innerHTML=CPT.map(c=>{const st=!c.actif?['Coupé','bad']:c.pret?['Actif','ok']:c.invite?['Invitation en attente','warn']:['Lien expiré','warn'];return `<div class="cpt ${c.actif?'':'off'}"><div class="id"><b>${h(c.nom)}${c.id===moi?' <span class="muted small">(toi)</span>':''}</b><small>${h(c.email)}${c.role==='client'?' · '+h(cname(c.client_id)):''}${c.vu?' · vu le '+new Date(c.vu).toLocaleDateString('fr-FR'):''}</small></div>${pill(ROLES[c.role][0],ROLES[c.role][1])}${pill(st[0],st[1])}${c.id===moi?'<div class="ac"><button class="btn sm" data-act="monCompte">Mot de passe</button></div>':`<div class="ac">${c.actif?`<button class="btn sm" data-act="cptLien" data-id="${c.id}">${c.pret?'Mot de passe oublié':'Nouveau lien'}</button><button class="btn sm ghost" data-act="cptEdit" data-id="${c.id}">Modifier</button>`:''}<button class="btn sm ghost ${c.actif?'danger':''}" data-act="cptActif" data-id="${c.id}" data-v="${c.actif?0:1}">${c.actif?'Couper l’accès':'Réactiver'}</button></div>`}</div>`}).join('')+
+    `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px"><button class="btn" data-act="lienCo">Copier le lien de connexion</button></div>`+(j.cleOff?'<p class="muted small" style="margin:12px 0 0">L’ancienne clé partagée est coupée : seuls les comptes donnent accès.</p>':`<div class="banner warn" style="margin:14px 0 0"><b>L’ancienne clé partagée marche encore.</b> Un appareil qui l’a voit tout, prix compris. Quand chacun a son compte, coupe-la. <button class="btn sm" data-act="cleCouper">Couper la clé</button></div>`)}
+function cptForm(c,def={}){const n=!c;c=c||{nom:'',email:'',client_id:'',...def};const cl=clientOpts();
+  modal(n?'Inviter quelqu’un':'Modifier le compte',`<div class="grid2">${field('Nom',inp('nom',c.nom,'required autofocus'))}${field('E-mail',inp('email',c.email,'type="email" required autocomplete="off"'))}${field('Type d’accès',chips('role',[['collab','Collaborateur'],['client','Client'],['admin','Admin']],c.role),'span2')}<div class="span2 small muted" id="cptH"></div><div class="span2" id="cptC">${field('Client',selF('client_id',[['','— Choisis —']].concat(cl),c.client_id))}</div></div>`,
+  {foot:`<button type="button" class="btn ghost" data-act="close">Annuler</button><button class="btn primary">${n?'Créer le lien d’invitation':'Enregistrer'}</button>`,onMount(f){const up=()=>{const v=f.elements.role.value;$('#cptC').style.display=v==='client'?'':'none';$('#cptH').textContent={collab:'Préparation, stock, retours et livraisons. Ne voit ni les prix, ni les paiements, ni les réglages.',client:'Voit uniquement son stock, ses commandes, ses retours et sa note. Ne peut rien modifier.',admin:'Voit et modifie tout, y compris les prix et les comptes.'}[v]};f.addEventListener('chipchange',up);up()},
+  async onSubmit(d,f){const b=f.querySelector('.dlg-f .primary');b.disabled=true;try{const j=await api({action:'compteSauver',id:c.id||'',nom:d.nom,email:d.email,role:d.role,client_id:d.client_id});if(n)await cptLien(j.id);else{closeModal();toast('Compte mis à jour')}cptDraw()}catch(e){toast(e.message);b.disabled=false}}})}
+async function cptLien(id){const c=CPT.find(x=>x.id===id);if(c&&c.pret&&!confirm(`Créer un lien pour que ${c.nom} choisisse un nouveau mot de passe ?`))return;let j;try{j=await api({action:'compteLien',id})}catch(e){toast(e.message);return}
+  const u=`${location.origin}${location.pathname}#invite=${j.jeton}&api=${encodeURIComponent(CFG.url)}`;modal('Lien pour '+h(j.nom),`<p style="margin-top:0">Envoie ce lien à <b>${h(j.nom)}</b> (${h(j.email)}) et à personne d’autre. Il sert une seule fois, pendant 7 jours, à choisir son mot de passe.</p><div class="fld"><input readonly value="${h(u)}" onclick="this.select()" id="lkI"></div>`,{foot:'<button type="button" class="btn ghost" data-act="close">Fermer</button><button class="btn primary">Copier le lien</button>',onSubmit(){copy(u)}})}
+async function cptActif(id,on){const c=CPT.find(x=>x.id===id);if(!on&&!confirm(`Couper l’accès de ${c.nom} ? Ses appareils sont déconnectés tout de suite.`))return;try{await api({action:'compteActif',id,actif:on});toast(on?'Accès réactivé':'Accès coupé');cptDraw()}catch(e){toast(e.message)}}
+async function cptClient(cid){if(!CFG.session){toast('Crée d’abord ton compte admin dans Réglages');go('settings');return}try{CPT=(await api({action:'comptes'})).comptes}catch(e){toast(e.message);return}
+  const c=client(cid),L=CPT.filter(x=>x.client_id===cid);if(!L.length)return cptForm(null,{role:'client',client_id:cid,nom:c.contact||c.nom,email:c.email||''});
+  modal('Accès de '+h(c.nom),L.map(x=>`<div class="cpt ${x.actif?'':'off'}"><div class="id"><b>${h(x.nom)}</b><small>${h(x.email)}${x.vu?' · vu le '+new Date(x.vu).toLocaleDateString('fr-FR'):' · jamais connecté'}</small></div>${x.actif?`<button type="button" class="btn sm" data-act="cptLien" data-id="${x.id}">${x.pret?'Mot de passe oublié':'Nouveau lien'}</button>`:pill('Coupé','bad')}</div>`).join(''),{foot:'<button type="button" class="btn ghost" data-act="close">Fermer</button><button class="btn primary">+ Autre personne</button>',onSubmit(){cptForm(null,{role:'client',client_id:cid})}})}
+async function cleCouper(){if(!confirm('Couper l’ancienne clé partagée ?\n\nTous les appareils qui l’utilisent encore sont déconnectés : il faudra un compte pour y revenir. Vérifie que leurs modifications sont bien envoyées.\n\nEn cas de problème, la fonction reactiverCle() dans Apps Script la remet.'))return;try{await api({action:'cleCouper'});toast('Clé partagée coupée ✓');cptDraw()}catch(e){toast(e.message)}}
+/* --- Collaborateur --- */
+function collabForm(f){['montant','paiement','montant_paye','cout_port','echange'].forEach(n=>{const e=f.elements[n];if(!e||!e.closest)return;const x=e.closest('.fld,.chk');if(x)x.style.display='none'});if($('#partBox',f))$('#partBox',f).style.display='none';
+  if(f.elements.paiement)['numero','client_id','date','canal'].forEach(n=>{const e=f.elements[n];if(e){e.closest('.fld').classList.add('lock');e.tabIndex=-1}})}
+/* Un collaborateur ne voit pas les prix : Code.gs laisse une ligne « fa_… » pour chaque chose à facturer, et l'app d'un admin calcule ici.
+   Montant = montant de départ + (tarif du contenu actuel − tarif du contenu de départ) : rejouable sans risque. */
+function facturerCollab(){if(COLLAB||PORTAL||!CFG.url)return 0;const L=DB.parametres.filter(x=>x.id.startsWith('fa_'));if(!L.length)return 0;const out=[];
+  L.forEach(x=>{let v={};try{v=JSON.parse(x.valeur)||{}}catch(e){}const m=/^fa_([a-z]+)_(.+)$/.exec(x.id);if(!m)return;const id=m[2];
+    if(m[1]==='cmd'){const o=findO(id),c=o&&client(o.client_id);if(!o||o.statut==='annulee')return;const n=round2(Math.max(0,(Number(v.m)||0)+orderFee(c,o.lignes,o.ups,o.emb)-orderFee(c,v.l||[],v.u||0,v.e||[])));if(Math.abs(n-o.montant)<.005)return;
+      let r={...o,montant:n};if(o.paiement==='paye')r=n>o.montant?{...r,paiement:'partiel'}:{...r,montant_paye:n};out.push(['commandes',r])}
+    else if(m[1]==='ret'){if(DB.frais.some(f=>f.id==='fr_'+id))return;const r=retFeeRow(id),c=r&&client(r.client_id);if(c&&c.type!=='Marque propre'&&r.montant>0)out.push(['frais',r])}
+    else if(m[1]==='liv'){const l=findL(id);if(l&&l.statut==='livre')livRows(l).forEach(a=>{if(a[0]==='frais')out.push(a)})}
+    else if(m[1]==='rc'){const g=grilleOf(client(v.c)),fid='rc_'+id;if(!g||!(g.reception.gratuites||g.reception.carton)||DB.frais.some(f=>f.id===fid))return;const k=DB.frais.concat(out.filter(a=>a[0]==='frais').map(a=>a[1])).filter(f=>f.client_id===v.c&&f.auto==='reception').length+1,free=k<=g.reception.gratuites,mt=free?0:round2(v.n*g.reception.carton);
+      out.push(['frais',{id:fid,date:v.d,client_id:v.c,libelle:`Réception n° ${k} — ${v.n} carton(s)${free?' (offerte)':''}`,qte:v.n,pu:free?0:g.reception.carton,montant:mt,paiement:mt?'non':'paye',montant_paye:0,date_paiement:mt?'':todayStr(),auto:'reception',notes:v.t||''}])}});
+  out.forEach(([s,r])=>put(s,r));if(out.length)put('journal',{id:uid('log'),date:nowISO(),user:'Automatique',sheet:'frais',ref:'',action:`Travail des collaborateurs : ${out.length} ligne(s) facturée(s)`});
+  L.forEach(x=>Q.push({action:'delete',sheet:'parametres',id:x.id,si:x.updated}));DB.parametres=DB.parametres.filter(x=>!x.id.startsWith('fa_'));persist();stkAuto();return out.length}
+
+/* ============ ESPACE CLIENT (compte, ou ancien lien) ============ */
+let ESP_T=0,ESP_E='',ESP_B=false;
+async function espLoad(say){if(ESP_B||AUTH)return;ESP_B=true;try{const j=CLIENT?await api({action:'espace'}):await appel(QS.get('api')||'',{action:'portal',portail:PORTAL});DB=normDB(j.data);invalidate();ESP_T=Date.now();ESP_E='';if(say)toast('À jour ✓')}catch(e){ESP_E=netMsg(e)}finally{ESP_B=false}if(!AUTH)renderKeep()}
+function vPortal(){const c=DB.clients[0],f=F.esp;if(!c)return{title:'Espace client',html:`<div class="card">${ESP_E?emptyState('Espace indisponible',h(ESP_E)):emptyState('Chargement…')}</div>${CLIENT?'<button class="btn" data-act="logout">Se déconnecter</button>':''}`};
+  const t=todayStr(),m=t.slice(0,7),d7=addDays(t,-6),d90=addDays(t,-89),live=DB.commandes.filter(o=>o.statut!=='annulee');
+  const prods=DB.produits.filter(p=>p.client_id===c.id&&p.actif).map(p=>({p,f:forecast(p)})).sort((a,b)=>LVL[a.f.lvl].o-LVL[b.f.lvl].o||a.p.nom.localeCompare(b.p.nom)),low=prods.filter(x=>['rupture','now','soon'].includes(x.f.lvl));
+  const exp=live.filter(o=>['expediee','livree'].includes(o.statut)),n=a=>exp.filter(o=>expDate(o)>=a).length,pret=live.filter(o=>o.statut==='preparee').length,att=live.filter(o=>o.statut==='a_preparer').length,ds=delayStats(c.id,30),r=releveData(c.id,m);
+  const sold90=live.filter(o=>o.date>=d90).reduce((s,o)=>s+qtyOf(o),0),ret90=DB.retours.filter(r=>r.date>=d90).reduce((s,r)=>s+r.qte,0);
+  const row=o=>`<tr><td><b>${h(o.numero)}</b>${o.destinataire?`<br><span class="muted small">${h(o.destinataire)}</span>`:''}</td><td class="nowrap">${fd(o.date)}</td><td class="small">${h(lignesTxt(o,4))}</td><td>${pill(ST[o.statut][0],ST[o.statut][1])}${expDate(o)?` <span class="muted small nowrap">le ${fd(expDate(o))}</span>`:''}</td><td class="small">${o.suivi?`${h(o.transporteur||'')} <button class="sv-n" data-act="espCopy" data-v="${h(o.suivi)}" title="Copier">${h(o.suivi)}</button>`:'—'}</td></tr>`;
+  const tab=L=>`<div class="card tbl"><table><thead><tr><th>Commande</th><th>Date</th><th>Articles</th><th>Statut</th><th>Suivi</th></tr></thead><tbody>${L.map(row).join('')}</tbody></table></div>`,tri=(a,b)=>b.date.localeCompare(a.date)||String(b.created||'').localeCompare(String(a.created||''));
+  let b='';
+  if(f.tab==='vue')b=`<div class="kpis">${kpi('Colis préparés ce mois',num(n(m+'-01')+pret),`${num(n(t))} expédié(s) aujourd’hui · ${num(n(d7))} sur 7 jours`)}${kpi('À préparer',num(att),pret?`${pret} prêt(s) à partir`:'en attente',att?'warn':'ok')}${kpi('Délai d’expédition (30 j)',fmtDelay(ds.avg),ds.n?`${num(ds.j1*100)} % à J+1 max`:'')}${kpi('Stock à surveiller',num(low.length),low.length?'produit(s) à réassortir':'tout va bien',low.length?'warn':'ok')}</div>
+    ${low.length?`<div class="card"><div class="card-h"><h2>Stock à réassortir</h2></div><div class="card-b">${low.slice(0,8).map(({p,f})=>`<div class="esp-low"><span><b>${h(p.nom)}</b><br><span class="muted small">${num(f.st)} en stock${isFinite(f.days)?` · ≈ ${Math.round(f.days)} j`:''}${f.reco?` · conseillé : ${num(f.reco)} u.`:''}</span></span>${pill(LVL[f.lvl].l,LVL[f.lvl].t)}</div>`).join('')}</div></div>`:''}
+    <div class="lines-h"><b>Dernières commandes</b></div>${live.length?tab(live.slice().sort(tri).slice(0,8)):`<div class="card">${emptyState('Aucune commande pour le moment')}</div>`}`;
+  else if(f.tab==='cmd'){const q=normTxt(f.q.trim()),L=DB.commandes.filter(o=>(!f.st||o.statut===f.st)&&(!q||normTxt([o.numero,o.destinataire,o.suivi].join(' ')).includes(q))).sort(tri);
+    b=`<div class="toolbar"><input type="search" placeholder="N°, destinataire, suivi…" value="${h(f.q)}" data-f="esp.q"><select data-f="esp.st">${opt('','Tous les statuts',f.st)}${Object.entries(ST).map(([k,v])=>opt(k,v[0],f.st)).join('')}</select></div>${L.length?tab(L.slice(0,f.n))+(L.length>f.n?`<button class="btn" data-act="espMore">Voir plus (${num(L.length-f.n)})</button>`:''):`<div class="card">${emptyState('Aucune commande trouvée')}</div>`}`}
+  else if(f.tab==='stk')b=`<div class="card tbl">${prods.length?`<table><thead><tr><th>Produit</th><th class="r">Stock</th><th class="r">Vendus 30 j</th><th class="r">Tient encore</th><th>État</th><th class="r">Réassort conseillé</th></tr></thead><tbody>${prods.map(({p,f})=>{const nl=nextLot(p.id);return`<tr><td><b>${h(p.nom)}</b>${p.sku?`<br><span class="muted small">${h(p.sku)}</span>`:''}${nl?`<br>${dlcPill(nl)}`:''}</td><td class="r"><span class="big ${f.st<=0?'neg':''}">${num(f.st)}</span></td><td class="r">${num(f.s30)}</td><td class="r">${isFinite(f.days)?'≈ '+Math.round(f.days)+' j':'—'}</td><td>${pill(LVL[f.lvl].l,LVL[f.lvl].t)}</td><td class="r">${f.reco&&['rupture','now','soon'].includes(f.lvl)?num(f.reco)+' u.':'—'}</td></tr>`}).join('')}</tbody></table>`:emptyState('Aucun produit')}</div>`;
+  else{const R=DB.retours.slice().sort((a,b)=>b.date.localeCompare(a.date));b=`<div class="kpis">${kpi('Retours (90 j)',num(ret90),'article(s)')}${kpi('Taux de retour (90 j)',sold90?num(ret90/sold90*100)+' %':'—')}${isLogi(c)?kpi('Note du mois',eur(r.total),r.rest>0?`reste ${eur(r.rest)} HT`:r.total?'réglée':'HT'):''}</div>
+    <div class="card tbl">${R.length?`<table><thead><tr><th>Produit</th><th>Reçu le</th><th class="r">Qté</th><th>Motif</th><th>État</th><th>Décision</th></tr></thead><tbody>${R.slice(0,100).map(x=>`<tr><td><b>${h(pname(x.produit_id))}</b></td><td class="nowrap">${fd(x.date)}</td><td class="r">${x.qte}</td><td class="small">${h(x.motif)}</td><td>${pill(ETATS[x.etat][0],ETATS[x.etat][1])}</td><td>${pill(DECI[x.decision][0],DECI[x.decision][1])}</td></tr>`).join('')}</tbody></table>`:emptyState('Aucun retour')}</div>${hasProv(c.id)?provCard(c,true):''}${hasCons(c)?`<div class="card"><div class="card-h"><h2>Vos consignes de préparation</h2></div><div class="card-b">${stepsHtml(c)}</div></div>`:''}`}
+  return{title:'Espace '+c.nom,html:`<div class="esp-h"><div><span class="muted small">Centr Supply</span><h2>${h(c.nom)}</h2></div><button class="btn ghost" data-act="espSync" aria-label="Actualiser">↻</button>${CLIENT?'<button class="btn" data-act="monCompte">Mon compte</button>':''}</div>
+  <div class="esp-t">${[['vue','Accueil'],['cmd','Commandes'],['stk','Stock'],['ret','Retours']].map(([k,l])=>`<button class="btn ${f.tab===k?'primary':''}" data-act="espTab" data-v="${k}">${l}</button>`).join('')}</div>${b}
+  <p class="muted small" style="text-align:center;margin-top:20px">${ESP_E?h(ESP_E)+'<br>':''}Mis à jour à ${new Date(ESP_T||Date.now()).toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'})} · WhatsApp 07 75 75 81 21</p>`}}
 function portalUrl(c){return `${location.origin}${location.pathname}?portail=${encodeURIComponent(c.portail)}&api=${encodeURIComponent(CFG.url)}`}
 function rndTok(){const a=new Uint8Array(18);crypto.getRandomValues(a);return [...a].map(b=>b.toString(16).padStart(2,'0')).join('')}
 /* ============ Rapport mensuel en image ============ */
@@ -2426,11 +2529,12 @@ async function sha(t){const b=await crypto.subtle.digest('SHA-256',new TextEncod
 /* ============ VUE : Réglages ============ */
 function vSettings(){
   const html=`<div class="settings-sec">
-  <div class="card"><div class="card-h"><h2>Connexion Google Sheets</h2>${CFG.url?pill('Connecté','ok'):pill('Non connecté','')}</div><div class="card-b">
+  <div class="card"><div class="card-h"><h2>Comptes et accès</h2><div class="sp" id="cptAdd"></div></div><div class="card-b" id="cptBox"><p class="muted">Chargement…</p></div></div>
+  ${CFG.session?`<div class="card"><div class="card-h"><h2>Connexion Google Sheets</h2>${pill('Connecté','ok')}</div><div class="card-b"><p>Tu es connecté avec ton compte. L’adresse de ta Google Sheet est enregistrée sur cet appareil.</p><button type="button" class="btn" data-act="syncNow">Synchroniser maintenant</button></div></div>`:`<div class="card"><div class="card-h"><h2>Connexion Google Sheets</h2>${CFG.url?pill('Connecté','ok'):pill('Non connecté','')}</div><div class="card-b">
     <p>Colle l’URL de déploiement de ton script (elle finit par <code>/exec</code>) et la clé d’accès affichée par <code>setup()</code>. Le guide d’installation explique tout en 5 minutes.</p>
     <form id="cfgf" class="grid2">${field('URL du script',inp('url',CFG.url,'placeholder="https://script.google.com/macros/s/…/exec"'),'span2')}${field('Clé d’accès',inp('token',CFG.token,'type="password" placeholder="clé générée par setup()"'),'span2')}
       <div class="span2" style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn primary">Enregistrer et tester</button>${CFG.url?`<button type="button" class="btn" data-act="syncNow">Synchroniser maintenant</button><button type="button" class="btn ghost danger" data-act="disconnect">Déconnecter</button>`:''}</div></form>
-  </div></div>
+  </div></div>`}
   ${(()=>{const P=defPrices();return `<div class="card"><div class="card-h"><h2>Prix par défaut (HT)</h2></div><div class="card-b">
     <p>Utilisés pour tous les clients « Marque e-com (logistique) », sauf si tu mets un prix différent dans la fiche d’un client.</p>
     <form id="gridf" class="grid2">${field('Préparation d’une commande (€)',inp('prep',P.prep,'type="number" step="0.01" min="0" inputmode="decimal"'))}${field('Retour traité (€)',inp('retour',P.retour,'type="number" step="0.01" min="0" inputmode="decimal"'))}${field('Stockage palette (€ / mois)',inp('palette',P.palette,'type="number" step="0.01" min="0" inputmode="decimal"'))}${field('Stockage bac (€ / mois)',inp('bac',P.bac,'type="number" step="0.01" min="0" inputmode="decimal"'))}${field('Calcul du stockage',`<select name="stkmode">${Object.entries(STK_MODES).map(([k,v])=>opt(k,v,stkCfg().mode)).join('')}</select>`)}
@@ -2470,7 +2574,8 @@ function vSettings(){
     <span class="kbd">N</span> nouvelle commande &nbsp; <span class="kbd">I</span> importer un CSV &nbsp; <span class="kbd">R</span> retour &nbsp; <span class="kbd">E</span> réception de stock &nbsp; <span class="kbd">/</span> recherche &nbsp; <span class="kbd">Échap</span> fermer
   </div></div></div>`;
   return{title:'Réglages',html,after(){
-    $('#cfgf').onsubmit=async e=>{e.preventDefault();const d=Object.fromEntries(new FormData(e.target));const url=d.url.trim(),token=d.token.trim();
+    cptDraw();
+    if($('#cfgf'))$('#cfgf').onsubmit=async e=>{e.preventDefault();const d=Object.fromEntries(new FormData(e.target));const url=d.url.trim(),token=d.token.trim();
       if(!url){toast('Colle l’URL du script');return}
       const old=CFG;CFG={url,token};toast('Test de connexion…');
       try{await api({action:'ping'})}catch(err){CFG=old;toast('Échec : '+err.message);return}
@@ -2732,7 +2837,7 @@ function orderForm(src,presetClient,prefill){
     <div class="lines-h"><b>Articles</b><span class="muted small">clic sur un produit = +1</span><input id="lf" placeholder="Filtrer…"></div>
     <div class="lines" id="lines"></div><div class="lines-tot" id="ltot"></div>
     <div class="grid2">
-    <div class="fld span2"><span>📦 Emballage facturé <span class="muted">(clic = ajouté au montant)</span></span><div id="embF" class="emb-grid"></div><span id="embInfo" class="muted small"></span></div>
+    <div class="fld span2"><span>📦 ${COLLAB?'Emballage utilisé <span class="muted">(clic = +1)</span>':'Emballage facturé <span class="muted">(clic = ajouté au montant)</span>'}</span><div id="embF" class="emb-grid"></div><span id="embInfo" class="muted small"></span></div>
     <div class="fld">${field('Montant à facturer (€ HT)',inp('montant',o.montant,'type="number" step="0.01" min="0" inputmode="decimal" id="mt"'))}<span class="small muted" id="mthint"></span></div>${field('Paiement',chips('paiement',Object.entries(PAY).map(([k,v])=>[k,v[0]]),o.paiement))}
     <div class="fld span2" id="partBox" style="${o.paiement==='partiel'?'':'display:none'}">${field('Montant déjà payé (€)',inp('montant_paye',o.montant_paye,'type="number" step="0.01" min="0" inputmode="decimal"'))}</div>
     ${field('Statut',chips('statut',Object.entries(ST).map(([k,v])=>[k,v[0]]),o.statut),'span2')}
@@ -2801,7 +2906,7 @@ function returnNewForm(orderId){
     function info(){const el=$('#ordinfo');if(order){const prevN=new Set(DB.retours.filter(r=>r.commande_id===order.id).map(r=>r.dossier||r.id)).size;el.innerHTML=`${pill('Commande trouvée','ok')} ${h(cname(order.client_id))} · ${fd(order.date)}${order.destinataire?' · '+h(order.destinataire):''} · ${h(lignesTxt(order,6))}${prevN?` · <span class="neg">déjà ${prevN} retour(s) sur cette commande</span>`:''}`}
       else el.innerHTML=E.num.value.trim()?`${pill('Commande introuvable','warn')} <span class="muted">— vérifie le n° ou choisis le client et ajoute les produits à la main.</span>`:'<span class="muted">Sans n° de commande : choisis le client puis ajoute les produits.</span>'}
     const sel=(k,i,obj,cur)=>`<select data-r="${i}" data-k="${k}" class="mini-sel" aria-label="${k}">${Object.entries(obj).map(([v,x])=>opt(v,x[0],cur)).join('')}</select>`;
-    function feeBox(){const c=client(E.client_id.value.trim()||(order&&order.client_id)),box=$('#retfee');if(!c){box.innerHTML='';return}
+    function feeBox(){const c=client(E.client_id.value.trim()||(order&&order.client_id)),box=$('#retfee');if(!c||COLLAB){box.innerHTML='';return}
       if(feeOn==null)feeOn=c.type!=='Marque propre';const rf=retFee(c,R.reduce((s,r)=>s+r.q,0));
       box.innerHTML=`<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><button type="button" class="btn ${feeOn?'primary':''}" id="feeBtn">${feeOn?'✓ ':'+ '}${eur(rf)} — retour facturé</button><span class="small muted">${feeOn?`ajouté tout de suite sur la note de ${h(c.nom)}`:'clique pour facturer ce retour au client'}</span></div>`;
       $('#feeBtn').onclick=()=>{feeOn=!feeOn;feeBox()}}
@@ -2825,7 +2930,7 @@ function returnNewForm(orderId){
     const cid=(order&&order.client_id)||d.client_id.trim()||prod(rows[0].p)?.client_id||'';
     const dossier=uid('dos'),note=[(d.notes||'').trim(),!order&&d.num.trim()?`n° ${d.num.trim()}`:''].filter(Boolean).join(' · ');
     const items=rows.map(r=>['retours',{id:uid('ret'),dossier,date:d.date||todayStr(),client_id:cid,commande_id:order?order.id:'',produit_id:r.p,qte:r.q,motif:d.motif,etat:r.etat,decision:r.decision,notes:note}]);
-    const fee=retFee(client(cid),rows.reduce((s,r)=>s+r.q,0)),billed=feeOn&&fee>0&&!!client(cid);if(billed)items.push(['frais',{id:'fr_'+dossier,date:d.date||todayStr(),client_id:cid,libelle:`Retour${order?' — commande '+order.numero:''}`,qte:1,pu:fee,montant:fee,paiement:'non',montant_paye:0,date_paiement:'',auto:'retour',notes:rows.map(r=>pname(r.p)+' ×'+r.q).join(', ')}]);
+    const fee=retFee(client(cid),rows.reduce((s,r)=>s+r.q,0)),billed=!COLLAB&&feeOn&&fee>0&&!!client(cid);if(billed)items.push(['frais',{id:'fr_'+dossier,date:d.date||todayStr(),client_id:cid,libelle:`Retour${order?' — commande '+order.numero:''}`,qte:1,pu:fee,montant:fee,paiement:'non',montant_paye:0,date_paiement:'',auto:'retour',notes:rows.map(r=>pname(r.p)+' ×'+r.q).join(', ')}]);
     LS.set('cs_lastClient',cid);closeModal();saveMany(items);const back=rows.filter(r=>r.decision==='stock').reduce((s,r)=>s+r.q,0);
     toast(`Retour enregistré · ${rows.reduce((s,r)=>s+r.q,0)} article(s)${back?` · +${back} en stock`:''}${billed?` · ${eur(fee)} sur la note du client`:''}`);
     if(d.echange)orderForm(null,cid,{lignes:rows.map(r=>({p:r.p,q:r.q,u:0})),notes:`Échange suite au retour${order?' de '+order.numero:''}`,destinataire:order?.destinataire||''});
@@ -2873,12 +2978,13 @@ function receptionForm(){
     const draw=()=>{const ps=DB.produits.filter(p=>p.actif&&p.client_id===f.elements.owner.value).sort((a,b)=>a.nom.localeCompare(b.nom));
       $('#rlines').innerHTML=ps.map(p=>`<div class="ln"><div class="nm"><b>${h(p.nom)}</b><small>${p.sku?h(p.sku)+' · ':''}stock actuel ${num(stockOf(p.id))}${p.fefo?' · <span style="color:var(--warn)">suivi DLC</span>':''}</small></div>${p.fefo?`<input class="mini-num" style="width:110px;text-align:left" name="l_${p.id}" placeholder="N° de lot"><input class="mini-num" style="width:150px;text-align:left" type="date" name="d_${p.id}" title="DLC">`:''}<div class="step"><input type="number" min="0" inputmode="numeric" placeholder="0" name="q_${p.id}" style="width:80px"></div></div>`).join('');
       const fi=$('#rlines input');if(fi)fi.focus();
-      const g=grilleOf(client(f.elements.owner.value)),rb=$('#rcBox');if(g&&(g.reception.gratuites||g.reception.carton)){const n=DB.frais.filter(x=>x.client_id===f.elements.owner.value&&x.auto==='reception').length+1,free=n<=g.reception.gratuites;rb.innerHTML=`<span>Cartons reçus <span class="muted">(livraison n° ${n} · ${free?'offerte':eur(g.reception.carton)+' / carton'})</span></span><input type="number" name="cartons" min="0" inputmode="numeric" placeholder="0" style="max-width:140px">`}else rb.innerHTML=''};
+      const g=grilleOf(client(f.elements.owner.value)),rb=$('#rcBox');if(COLLAB&&client(f.elements.owner.value))rb.innerHTML='<span>Cartons reçus</span><input type="number" name="cartons" min="0" inputmode="numeric" placeholder="0" style="max-width:140px">';else if(g&&(g.reception.gratuites||g.reception.carton)){const n=DB.frais.filter(x=>x.client_id===f.elements.owner.value&&x.auto==='reception').length+1,free=n<=g.reception.gratuites;rb.innerHTML=`<span>Cartons reçus <span class="muted">(livraison n° ${n} · ${free?'offerte':eur(g.reception.carton)+' / carton'})</span></span><input type="number" name="cartons" min="0" inputmode="numeric" placeholder="0" style="max-width:140px">`}else rb.innerHTML=''};
     f.elements.owner.addEventListener('change',draw);draw();
   },onSubmit(d){
     const items=Object.entries(d).filter(([k,v])=>k.startsWith('q_')&&parseInt(v)>0).map(([k,v])=>{const pid=k.slice(2);return['mouvements',{id:uid('mvt'),date:d.date||todayStr(),produit_id:pid,type:'reception',qte:parseInt(v),lot:(d['l_'+pid]||'').trim(),dlc:d['d_'+pid]||'',note:d.note.trim()}]});
     if(!items.length){toast('Saisis au moins une quantité');return}
     const miss=items.filter(([,r])=>prod(r.produit_id)?.fefo&&!r.dlc);if(miss.length){toast(`Indique la DLC de : ${miss.map(([,r])=>pname(r.produit_id)).join(', ')}`);return}
+    if(COLLAB&&client(d.owner)&&parseInt(d.cartons)>0){const id=uid('fa_rc_');items.push(['parametres',{id,valeur:JSON.stringify({c:d.owner,d:d.date||todayStr(),n:parseInt(d.cartons),t:d.note.trim()})}])}
     const g=grilleOf(client(d.owner));let rcTxt='';if(g&&(g.reception.gratuites||g.reception.carton)){const nC=parseInt(d.cartons)||0,n=DB.frais.filter(x=>x.client_id===d.owner&&x.auto==='reception').length+1,free=n<=g.reception.gratuites,mt=free?0:round2(nC*g.reception.carton);
       items.push(['frais',{id:uid('rc'),date:d.date||todayStr(),client_id:d.owner,libelle:`Réception n° ${n} — ${nC} carton(s)${free?' (offerte)':''}`,qte:nC,pu:free?0:g.reception.carton,montant:mt,paiement:mt?'non':'paye',montant_paye:0,date_paiement:mt?'':todayStr(),auto:'reception',notes:d.note.trim()}]);rcTxt=mt?` · ${eur(mt)} sur la note`:' · livraison offerte'}
     LS.set('cs_lastOwner',d.owner);closeModal();saveMany(items);toast(`Réception enregistrée · ${items.filter(([s])=>s==='mouvements').reduce((s,[,r])=>s+r.qte,0)} unités${rcTxt}`);
@@ -2905,6 +3011,7 @@ function adjustForm(pid){
   }});
 }
 function productForm(src,presetOwner){
+  if(COLLAB){if(!src)return;modal(h(src.nom),`<div class="grid2">${field('Emplacement',inp('emplacement',src.emplacement,'placeholder="ex. Étagère B · bac 3"'))}${field('Poids d’une unité (g)',inp('poids_g',src.poids_g??'','type="number" min="0" step="1" inputmode="numeric"'))}</div>`,{onSubmit(d){closeModal();save('produits',{...prod(src.id),emplacement:d.emplacement.trim(),poids_g:d.poids_g===''?'':Number(d.poids_g)||''});toast('Produit mis à jour')}});return}
   const isNew=!src;
   const p=src?{...src}:{id:uid('prd'),client_id:presetOwner??(F.stock.owner!=='all'?F.stock.owner:OWN),sku:'',nom:'',emplacement:'',prix:'',cout:'',seuil:'',delai:14,couverture:30,fefo:false,actif:true};
   const body=`<div class="grid2">
@@ -3213,6 +3320,8 @@ const ACT={
   portalWa:d=>{const c=client(d.id);wa(c.telephone,`Bonjour${c.contact?' '+c.contact:''}, voici votre espace Centr Supply pour suivre vos commandes, votre stock et vos retours en temps réel :\n${portalUrl(c)}`)},
   portalOff:d=>{if(!confirm('Désactiver ce lien ? Le client n’y aura plus accès.'))return;closeModal();const c=client(d.id);save('clients',{...c,portail:''});toast('Lien désactivé')},
   reportImg:d=>reportImage(d.id),
+  monCompte:()=>{$('#moreSheet').classList.remove('open');monCompte()},logout:()=>logout(),cptNew:()=>cptForm(null,{role:'collab'}),cptEdit:d=>cptForm(CPT.find(c=>c.id===d.id)),cptLien:d=>cptLien(d.id),cptActif:d=>cptActif(d.id,d.v==='1'),cptClient:d=>cptClient(d.id),cleCouper:()=>cleCouper(),cptLogin:()=>authLogin(),lienCo:()=>copy(lienConnexion()),
+  espTab:d=>{F.esp.tab=d.v;F.esp.n=40;render();window.scrollTo(0,0)},espMore:()=>{const y=window.scrollY;F.esp.n+=60;render();window.scrollTo(0,y)},espSync:()=>espLoad(true),espCopy:d=>copy(d.v),
   livFix:()=>livFix(),suiviCopy:d=>copy(SHOPIFY.texte(findO(d.id))),suiviExport:()=>suiviExport(),
   livToggle:()=>{if(livOn()){if(confirm('Désactiver le module Livraison Centr ? Les colis et tournées restent enregistrés.'))livSet({actif:0});return}
     if(CFG.url&&!(SRV>=30)){alert('Mets d’abord à jour Code.gs dans Apps Script (Nouvelle version), puis synchronise.');return}if(!confirm(LIV_MSG+'\n\nActiver le module maintenant ?'))return;livSet({actif:1});toast('Module Livraison Centr activé')},
@@ -3240,7 +3349,8 @@ document.addEventListener('click',e=>{
   const chip=e.target.closest('.chip');
   if(chip){const box=chip.closest('[data-chips]');const f=chip.closest('form');if(box&&f){e.preventDefault();setChip(f,box.dataset.chips,chip.dataset.v)}return}
   const t=e.target.closest('[data-act]');
-  if(PORTAL)return;
+  if(PORTAL&&!(t&&ESP_ACT.includes(t.dataset.act)))return;
+  if(t&&COLLAB&&COLLAB_NON.includes(t.dataset.act)){e.preventDefault();toast('Réservé à l’administrateur');return}
   if(t&&ACT[t.dataset.act]){if(t.tagName!=='INPUT')e.preventDefault();ACT[t.dataset.act](t.dataset,t,e);return}
   if(e.target.id==='modal')closeModal();
   if(e.target.closest('#moreSheet'))$('#moreSheet').classList.remove('open');
@@ -3250,7 +3360,7 @@ function onFilter(e){const el=e.target;const k=el.dataset&&el.dataset.f;if(!k)re
 $('#view').addEventListener('input',e=>{if(e.target.tagName==='INPUT')onFilter(e)});
 $('#view').addEventListener('change',e=>{if(e.target.tagName==='SELECT')onFilter(e)});
 document.addEventListener('keydown',e=>{
-  if(SC.on)return;
+  if(SC.on||AUTH||PORTAL)return;
   if(e.key==='Escape'){if($('#modal').classList.contains('open'))closeModal();$('#qres').classList.remove('open');return}
   const tag=(document.activeElement&&document.activeElement.tagName)||'';
   if(['INPUT','TEXTAREA','SELECT'].includes(tag)||e.metaKey||e.ctrlKey||e.altKey||$('#modal').classList.contains('open'))return;
@@ -3334,11 +3444,11 @@ applyTheme(LS.get('cs_theme','light'));
   // tirer vers le bas pour synchroniser (le rebond du navigateur est coupé dans l'app)
   const ptr=document.createElement('div');ptr.id='ptr';ptr.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 4v5h-5"/></svg>';document.body.appendChild(ptr);
   let y0=null,dy=0;
-  document.addEventListener('touchstart',e=>{if(!isMob()||window.scrollY>0||busyUI()||$('#moreSheet').classList.contains('open')||e.touches.length>1){y0=null;return}y0=e.touches[0].clientY;dy=0},{passive:true});
+  document.addEventListener('touchstart',e=>{if(!isMob()||AUTH||window.scrollY>0||busyUI()||$('#moreSheet').classList.contains('open')||e.touches.length>1){y0=null;return}y0=e.touches[0].clientY;dy=0},{passive:true});
   document.addEventListener('touchmove',e=>{if(y0==null)return;dy=e.touches[0].clientY-y0;if(dy<=0||window.scrollY>0){ptr.style.opacity=0;return}const d=Math.min(dy*.5,80);ptr.style.transition='none';ptr.style.opacity=Math.min(1,d/50);ptr.style.transform=`translateY(${d-10}px) rotate(${d*4}deg)`},{passive:true});
   document.addEventListener('touchend',()=>{if(y0==null)return;const go=dy*.5>60;y0=null;ptr.style.transition='transform .25s,opacity .25s';
     if(go){ptr.style.transform='translateY(40px)';ptr.classList.add('spin');const done=()=>{ptr.classList.remove('spin');ptr.style.transform='translateY(-70px)';ptr.style.opacity=0};
-      if(CFG.url){Promise.resolve(Q.length?flush():null).then(()=>pull(true,true)).finally(done)}else{render();toast('Mode local : rien à synchroniser');setTimeout(done,400)}}
+      if(PORTAL){espLoad(true).finally(done)}else if(CFG.url){Promise.resolve(Q.length?flush():null).then(()=>pull(true,true)).finally(done)}else{render();toast('Mode local : rien à synchroniser');setTimeout(done,400)}}
     else{ptr.style.transform='translateY(-70px)';ptr.style.opacity=0}});
   // glisser une fenêtre vers le bas pour la fermer
   let sy=null,sd=0,dl=null;
@@ -3356,13 +3466,15 @@ applyTheme(LS.get('cs_theme','light'));
 })();
 /* ============ démarrage ============ */
 (function init(){
-  if(isMob()&&!PORTAL&&['home','picking'].includes(ROUTE))ROUTE='today';
+  if(COLLAB&&['home','settings'].includes(ROUTE))ROUTE='today';if(isMob()&&!PORTAL&&['home','picking'].includes(ROUTE))ROUTE='today';
   {const g=QS.get('go');if(g&&!PORTAL&&VIEWS[g]){ROUTE=g;history.replaceState(null,'',location.pathname)}}
   if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js').catch(()=>{});
   if(SUIVI)return suiviPage();
-  if(PORTAL){document.body.classList.add('portal');DB=emptyDB();ROUTE='portal';render();
-    fetch(QS.get('api')||'',{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({action:'portal',portail:PORTAL})}).then(r=>r.json()).then(j=>{if(!j.ok)throw new Error(j.error);DB=normDB(j.data);invalidate();render()})
-      .catch(e=>{$('#view').innerHTML=`<div class="card">${emptyState('Lien indisponible',e.message||'Ce lien a peut-être été désactivé.')}</div>`});return}
+  if(HS.has('invite'))return authInvite(HS.get('invite'),HS.get('api')||'');
+  if(HS.has('connexion')){const u=HS.get('api')||'';history.replaceState(null,'',location.pathname);if(!CFG.session)return authLogin('',API_RE.test(u)?u:'')}
+  if(PORTAL){document.body.classList.add('portal');DB=emptyDB();ROUTE='portal';render();espLoad();setInterval(()=>{if(!document.hidden&&!userEditing()&&!$('#modal').classList.contains('open'))espLoad()},300000);window.addEventListener('focus',()=>{if(Date.now()-ESP_T>60000&&!userEditing())espLoad()});return}
+  if(CFG.url&&!CFG.session&&!CFG.token)return authLogin();
+  if(!CFG.url&&!LS.get('cs_db',null)&&!LS.get('cs_demo',false))return authLogin();
   if(CFG.url){DB=normDB(LS.get('cs_db',null));SYNC={state:'busy'};render();pull()}
   else{const d=LS.get('cs_db',null);if(d)DB=normDB(d);else{DB=demoDB();LS.set('cs_demo',true);persist()}SYNC={state:'local'};stkAuto();render()}
 })();
