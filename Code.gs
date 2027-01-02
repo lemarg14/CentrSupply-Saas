@@ -13,7 +13,7 @@
  */
 
 const SCHEMA = {
-  clients:    ['id','nom','type','contact','telephone','email','prix_prep','prix_upsell','prix_retour','prix_palette','prix_bac','grille','emballage','consignes','portail','notes','actif','created','updated'],
+  clients:    ['id','nom','type','contact','telephone','email','prix_prep','prix_upsell','prix_retour','prix_palette','prix_bac','grille','emballage','consignes','portail','notes','actif','created','updated','langue','whatsapp'],
   produits:   ['id','client_id','sku','nom','emplacement','prix','cout','seuil','delai','couverture','fefo','actif','created','updated','poids_g'],
   commandes:  ['id','numero','date','client_id','destinataire','lignes','ups','emb','statut','date_exp','transporteur','suivi','etiquette','montant','paiement','montant_paye','date_paiement','photos','notes','created','updated','liv_adresse','liv_adresse2','liv_cp','liv_ville','liv_pays','liv_tel','canal','liv_mode','transp_impose','poids_g','cout_port','pk_ref','pk_statut','pk_date'],
   retours:    ['id','dossier','date','client_id','commande_id','produit_id','qte','motif','etat','decision','notes','created','updated'],
@@ -27,7 +27,7 @@ const SCHEMA = {
   journal:    ['id','date','user','sheet','ref','action','created','updated']
 };
 // Champs date au format AAAA-MM-JJ
-const VERSION = 33; // lue par l'app : elle prévient si ce script n'est pas à jour
+const VERSION = 34; // lue par l'app : elle prévient si ce script n'est pas à jour
 const JOURNAL_MAX = 1500; // nb max de lignes d'historique renvoyées à l'app
 // Colonnes laissées telles quelles (dates -> vraies dates dans la Sheet)
 const RAW_FIELDS = ['date', 'date_paiement', 'date_exp', 'dlc'];
@@ -218,7 +218,7 @@ function parInvit_(t) {
   if (!c || !c.actif || !(c.invx > Date.now())) throw new Error('Ce lien a déjà servi ou a expiré. Demandez un nouveau lien à Centr Supply.');
   return c;
 }
-function invitation(b) { const c = parInvit_(b.jeton); return { ok: true, nom: c.nom, email: c.email, role: c.role }; }
+function invitation(b) { const c = parInvit_(b.jeton), l = c.role === 'client' && ligneClient_(c.client_id); return { ok: true, nom: c.nom, email: c.email, role: c.role, langue: String(l && l.langue || '') }; }
 function invitationOk(b) {
   return verrou_(function () {
     const c = parInvit_(b.jeton);
@@ -650,7 +650,7 @@ function espace(cid) {
   const produits = own.map(pick(['id', 'client_id', 'sku', 'nom', 'prix', 'seuil', 'delai', 'couverture', 'fefo', 'actif'])).concat(
     all.produits.filter(function (p) { return !ids[String(p.id)] && used[String(p.id)]; }).map(pick(['id', 'client_id', 'nom', 'sku', 'actif'])));
   return {
-    clients: [Object.assign(garder_(c, ['id', 'nom', 'type', 'prix_prep', 'prix_upsell', 'prix_retour', 'prix_palette', 'prix_bac', 'grille', 'emballage', 'consignes']), { actif: true })],
+    clients: [Object.assign(garder_(c, ['id', 'nom', 'type', 'prix_prep', 'prix_upsell', 'prix_retour', 'prix_palette', 'prix_bac', 'grille', 'emballage', 'consignes', 'langue', 'whatsapp']), { actif: true })],
     produits: produits,
     commandes: commandes.map(pick(['id', 'numero', 'date', 'client_id', 'destinataire', 'lignes', 'ups', 'emb', 'statut', 'date_exp', 'transporteur', 'suivi', 'montant', 'paiement', 'montant_paye', 'date_paiement', 'created', 'updated', 'pk_statut', 'pk_date'])),
     retours: all.retours.filter(mine).map(pick(['id', 'dossier', 'date', 'client_id', 'commande_id', 'produit_id', 'qte', 'motif', 'etat', 'decision', 'created'])),

@@ -67,3 +67,6 @@ Pas de build, pas de dépendances npm. Librairies chargées à la demande depuis
   - `pkTravail_` relie un envoi à une commande du même client par son numéro (`shipment_custom_reference`, sinon `order_reference`), jamais si deux commandes ont ce numéro. Colonnes `pk_ref`, `pk_statut`, `pk_date` de `commandes`.
   - Règles : un autre suivi déjà saisi n'est jamais écrasé ; « À préparer » et « Annulée » ne changent pas de statut ; montants, paiements et stock jamais touchés ; aucune donnée personnelle de Packlink gardée ; `si` (updated) évite d'écraser une modification récente.
   - Packlink ne documente pas sa pagination : `pkPage_` détecte le paramètre et le garde dans `PK_PAGE` (`non` = seuls les 10 derniers envois sont lisibles).
+- **v34 — langues et groupe WhatsApp** :
+  - Espace client, connexion, invitation et « Mon compte » en français et en anglais via `L('texte français', …)` et `LANGS`. L'outil interne reste en français. **Tout nouveau texte vu par un client passe par `L()` et a sa traduction** ; ne pas nommer une variable locale `L` dans une fonction qui l'utilise. Ordre : choix de la personne (`cs_lang`), langue du client (`clients.langue`), langue de l'appareil.
+  - `clients.whatsapp` : lien d'invitation du groupe, validé par `waLien()` à la saisie et à l'affichage (uniquement `https://chat.whatsapp.com/…`). Jamais envoyé aux collaborateurs.
