@@ -718,7 +718,7 @@ const round2=n=>Math.round((Number(n)||0)*100)/100;
 const SCHEMA={
   clients:['id','nom','type','contact','telephone','email','prix_prep','prix_upsell','prix_retour','prix_palette','prix_bac','grille','emballage','consignes','portail','notes','actif','created','updated'],
   produits:['id','client_id','sku','nom','emplacement','prix','cout','seuil','delai','couverture','fefo','actif','created','updated','poids_g'],
-  commandes:['id','numero','date','client_id','destinataire','lignes','ups','emb','statut','date_exp','transporteur','suivi','etiquette','montant','paiement','montant_paye','date_paiement','photos','notes','created','updated','liv_adresse','liv_adresse2','liv_cp','liv_ville','liv_pays','liv_tel','canal','liv_mode','transp_impose','poids_g','cout_port'],
+  commandes:['id','numero','date','client_id','destinataire','lignes','ups','emb','statut','date_exp','transporteur','suivi','etiquette','montant','paiement','montant_paye','date_paiement','photos','notes','created','updated','liv_adresse','liv_adresse2','liv_cp','liv_ville','liv_pays','liv_tel','canal','liv_mode','transp_impose','poids_g','cout_port','pk_ref','pk_statut','pk_date'],
   retours:['id','dossier','date','client_id','commande_id','produit_id','qte','motif','etat','decision','notes','created','updated'],
   mouvements:['id','date','produit_id','type','qte','lot','dlc','note','created','updated'],
   frais:['id','date','client_id','libelle','qte','pu','montant','paiement','montant_paye','date_paiement','auto','notes','created','updated'],
@@ -735,6 +735,10 @@ const DEF_PRICES={prep:1.30,upsell:0.30,retour:2.00,palette:12,bac:2};
 const CTYPES=['Marque e-com (logistique)','Client B2B','Marque propre'];
 const ST={a_preparer:['À préparer','warn'],preparee:['Préparée','info'],expediee:['Expédiée','accent'],livree:['Livrée','ok'],annulee:['Annulée','']};
 const ST_FLOW=['a_preparer','preparee','expediee','livree'];
+/* Statut du colis chez Packlink (lecture seule, posé par Code.gs) */
+const PKST={READY_TO_PRINT:['Étiquette prête',''],CARRIER_OK:['Étiquette prête',''],COMPLETED:['Étiquette prête',''],IN_TRANSIT:['En transit','info'],OUT_FOR_DELIVERY:['En cours de livraison','info'],READY_FOR_COLLECTION:['À retirer au point relais','warn'],DELIVERED:['Livré','ok'],INCIDENT:['Incident','bad'],COLLECTION_INCIDENT:['Incident','bad'],RETURNED_TO_SENDER:['Retour à l’expéditeur','bad'],CANCELED:['Étiquette annulée','bad']};
+const PK_PB=['INCIDENT','COLLECTION_INCIDENT','RETURNED_TO_SENDER','CANCELED','READY_FOR_COLLECTION'];
+const pkPill=o=>{const x=o.pk_statut&&(PKST[o.pk_statut]||['Suivi en cours','']);return x?pill(x[0],x[1]):''};
 const PAY={non:['Non payé','bad'],partiel:['Partiel','warn'],paye:['Payé','ok']};
 const MOTIFS=['Défaut / casse','Erreur de préparation','Colis non réclamé',"Changement d'avis",'Taille / teinte','Autre'];
 const ETATS={a_verifier:['À vérifier','warn'],revendable:['Revendable','ok'],abime:['Abîmé','bad']};
@@ -752,7 +756,7 @@ if(!PORTAL&&CFG.session&&CFG.moi){COLLAB=CFG.moi.role==='collab';CLIENT=CFG.moi.
 let DB=emptyDB();
 let Q=LS.get('cs_queue',[]);
 let ROUTE=LS.get('cs_route','home'), PARAM=null;
-const F={orders:{q:'',client:'',statut:'',pay:'',month:'',ups:'',zone:''},stock:{q:'',owner:'all',lvl:''},returns:{client:'',month:'',dec:''},forecast:{owner:'all'},pick:{client:'',inc:'a_preparer'},rep:{per:'7',u:'',zw:'4'},liv:{tab:'etq',sec:'',client:'',st:'',q:''},releve:{month:todayStr().slice(0,7)},esp:{tab:'vue',q:'',st:'',n:40}};
+const F={orders:{q:'',client:'',statut:'',pay:'',month:'',ups:'',zone:'',pk:''},stock:{q:'',owner:'all',lvl:''},returns:{client:'',month:'',dec:''},forecast:{owner:'all'},pick:{client:'',inc:'a_preparer'},rep:{per:'7',u:'',zw:'4'},liv:{tab:'etq',sec:'',client:'',st:'',q:''},releve:{month:todayStr().slice(0,7)},esp:{tab:'vue',q:'',st:'',n:40}};
 const SEL=new Set();
 let SYNC={state:'local',msg:''};let PHQ={n:0,err:''};
 function emptyDB(){const o={};Object.keys(SCHEMA).forEach(k=>o[k]=[]);return o}
@@ -1489,6 +1493,7 @@ function filteredOrders(){
   if(f.pay)list=list.filter(o=>f.pay==='du'?due(o)>0:o.paiement===f.pay);
   if(f.month)list=list.filter(o=>o.date.startsWith(f.month));
   if(f.zone&&zoneOn())list=list.filter(o=>{const e=zoneEt(o).e;return f.zone==='zone'?['ok','verif','exclu'].includes(e):e===f.zone});
+  if(f.pk)list=list.filter(o=>f.pk==='pb'?PK_PB.includes(o.pk_statut):o.pk_statut===f.pk);
   if(f.ups)list=list.filter(o=>((o.emb||[]).length>0)===(f.ups==='avec'));
   if(f.q){const q=f.q.toLowerCase();list=list.filter(o=>[o.numero,o.destinataire,o.suivi,o.notes,o.transporteur,o.liv_cp,o.liv_ville,cname(o.client_id)].join(' ').toLowerCase().includes(q)||o.lignes.some(l=>pname(l.p).toLowerCase().includes(q)))}
   return list.sort((a,b)=>b.date.localeCompare(a.date)||String(b.numero).localeCompare(String(a.numero),'fr',{numeric:true}));
@@ -1506,6 +1511,7 @@ function vOrders(){
     <select data-f="orders.month">${opt('','Toutes périodes',f.month)}${monthsList().map(m=>opt(m,monthLabel(m),f.month)).join('')}</select>
     <select data-f="orders.ups">${opt('','Emballage : toutes',f.ups)}${opt('avec','Emballage facturé 📦',f.ups)}${opt('sans','Sans emballage facturé',f.ups)}</select>
     ${zoneOn()?`<select data-f="orders.zone">${[['','Zone : toutes'],['zone','Zone Centr'],['ok','Livrables par Centr'],['verif','Zone : à vérifier'],['exclu','Zone : exclues'],['sanscp','Sans code postal']].map(([v,l])=>opt(v,l,f.zone||'')).join('')}</select>`:''}
+    ${DB.commandes.some(o=>o.pk_statut)?`<select data-f="orders.pk">${[['','Colis : tous'],['pb','Colis à surveiller'],['IN_TRANSIT','En transit'],['OUT_FOR_DELIVERY','En cours de livraison'],['READY_FOR_COLLECTION','À retirer au relais'],['DELIVERED','Livrés'],['INCIDENT','Incidents'],['RETURNED_TO_SENDER','Retour à l’expéditeur']].map(([v,l])=>opt(v,l,f.pk||'')).join('')}</select>`:''}
     <div class="sp"><button class="btn sm" data-act="importOrders">⤒ Importer CSV (Shopify / TikTok)</button><button class="btn ghost sm" data-act="csvOrders">Export CSV</button></div>
   </div>
   ${SEL.size?`<div class="bulk">${SEL.size} sélectionnée(s) :
@@ -1520,7 +1526,7 @@ function vOrders(){
       <td class="nowrap c-date">${fd(o.date)}</td>
       <td class="c-num"><button class="link" data-act="editOrder" data-id="${o.id}">${h(o.numero)}</button>${o.destinataire?`<br><span class="muted small">${h(o.destinataire)}</span>`:''}</td>
       <td class="c-cli">${h(cname(o.client_id))}</td>
-      <td class="small c-art"><div class="trunc">${h(lignesTxt(o))}</div><span class="muted">${qtyOf(o)} art.${o.suivi?' · '+h(o.transporteur||'')+' '+h(o.suivi):''}</span> ${zoneBadge(o)}</td>
+      <td class="small c-art"><div class="trunc">${h(lignesTxt(o))}</div><span class="muted">${qtyOf(o)} art.${o.suivi?' · '+h(o.transporteur||'')+' '+h(o.suivi):''}</span> ${o.pk_statut&&!(o.pk_statut==='DELIVERED'&&o.statut==='livree')?pkPill(o):''} ${zoneBadge(o)}</td>
       <td class="c-st">${pill(ST[o.statut][0],ST[o.statut][1],`data-act="cycleSt" data-id="${o.id}" title="Passer au statut suivant"`)}</td>
       <td class="c-pay">${o.montant>0||o.paiement==='paye'?pill(PAY[o.paiement][0],PAY[o.paiement][1],`data-act="togglePay" data-id="${o.id}" title="Basculer payé / non payé"`):'<span class="muted small">—</span>'}</td>
       <td class="r c-mt"><b>${o.montant?eur(o.montant):'—'}</b></td><td class="c-ups">${embBtn(o)}</td></tr>`).join('')}
@@ -1772,7 +1778,7 @@ function vClient(){
   const html=`
   <div class="toolbar noprint"><button class="btn ghost sm" data-act="go" data-r="clients">← Clients</button>
     <span class="muted">${h(c.type)}${c.contact?' · '+h(c.contact):''}${c.telephone?' · '+h(c.telephone):''}${c.email?' · '+h(c.email):''}</span>
-     <div class="sp"><button class="btn sm ghost" data-act="cptClient" data-id="${c.id}">👤 Accès client</button><button class="btn sm ghost" data-act="portalLink" data-id="${c.id}">${c.portail?'🔗 Lien client':'🔗 Créer le lien client'}</button><button class="btn sm ghost" data-act="reportImg" data-id="${c.id}">📊 Rapport image</button><button class="btn sm" data-act="editClient" data-id="${c.id}">Modifier / prix</button><button class="btn sm" data-act="importOrders" data-id="${c.id}">⤒ Importer CSV</button><button class="btn sm primary" data-act="newOrderFor" data-id="${c.id}">+ Commande</button></div></div>
+     <div class="sp"><button class="btn sm ghost" data-act="cptClient" data-id="${c.id}">👤 Accès client</button><button class="btn sm ghost" data-act="pkCle" data-id="${c.id}">📦 Packlink</button><button class="btn sm ghost" data-act="portalLink" data-id="${c.id}">${c.portail?'🔗 Lien client':'🔗 Créer le lien client'}</button><button class="btn sm ghost" data-act="reportImg" data-id="${c.id}">📊 Rapport image</button><button class="btn sm" data-act="editClient" data-id="${c.id}">Modifier / prix</button><button class="btn sm" data-act="importOrders" data-id="${c.id}">⤒ Importer CSV</button><button class="btn sm primary" data-act="newOrderFor" data-id="${c.id}">+ Commande</button></div></div>
   <div class="kpis">
     ${kpi('Commandes traitées',live.length,`${num(live.reduce((s,o)=>s+qtyOf(o),0))} articles`)}
     ${kpi('Ce mois',live.filter(o=>o.date.startsWith(t.slice(0,7))).length,`${num(live.filter(o=>o.date.startsWith(t.slice(0,7))).reduce((s,o)=>s+qtyOf(o),0))} articles`)}
@@ -2403,7 +2409,7 @@ function sopEditForm(){
 const API_RE=/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/;
 const ROLES={admin:['Admin','accent'],collab:['Collaborateur','info'],client:['Client','']};
 const ESP_ACT=['espTab','espMore','espSync','espCopy','monCompte','logout','close','theme','lienCo'];
-const COLLAB_NON=['newOrder','newOrderFor','delOrder','delReturn','delMvt','delProduct','newProduct','newProductFor','retBill','editFee','delFee','ecartsClear','ecartDel','consEdit','sopEdit','binsAdd','importOrders','newClient','editClient','portalLink','livOne','livEtq','livDel','trNew','trEdit','trDel','exportJson','disconnect'];
+const COLLAB_NON=['newOrder','newOrderFor','delOrder','delReturn','delMvt','delProduct','newProduct','newProductFor','retBill','editFee','delFee','ecartsClear','ecartDel','consEdit','sopEdit','binsAdd','importOrders','newClient','editClient','portalLink','livOne','livEtq','livDel','trNew','trEdit','trDel','exportJson','disconnect','pkCle','pkSync','pkOter'];
 let CPT=[];
 async function cleDe(email,mdp){if(!window.crypto||!crypto.subtle)throw new Error('Ouvrez l’app avec son adresse https://');const E=new TextEncoder(),k=await crypto.subtle.importKey('raw',E.encode(mdp.normalize('NFKC')),'PBKDF2',false,['deriveBits']);
   const b=await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt:E.encode('centr-ops:'+email.trim().toLowerCase()),iterations:310000},k,256);return[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('')}
@@ -2460,6 +2466,25 @@ async function cptClient(cid){if(!CFG.session){toast('Crée d’abord ton compte
   const c=client(cid),L=CPT.filter(x=>x.client_id===cid);if(!L.length)return cptForm(null,{role:'client',client_id:cid,nom:c.contact||c.nom,email:c.email||''});
   modal('Accès de '+h(c.nom),L.map(x=>`<div class="cpt ${x.actif?'':'off'}"><div class="id"><b>${h(x.nom)}</b><small>${h(x.email)}${x.vu?' · vu le '+new Date(x.vu).toLocaleDateString('fr-FR'):' · jamais connecté'}</small></div>${x.actif?`<button type="button" class="btn sm" data-act="cptLien" data-id="${x.id}">${x.pret?'Mot de passe oublié':'Nouveau lien'}</button>`:pill('Coupé','bad')}</div>`).join(''),{foot:'<button type="button" class="btn ghost" data-act="close">Fermer</button><button class="btn primary">+ Autre personne</button>',onSubmit(){cptForm(null,{role:'client',client_id:cid})}})}
 async function cleCouper(){if(!confirm('Couper l’ancienne clé partagée ?\n\nTous les appareils qui l’utilisent encore sont déconnectés : il faudra un compte pour y revenir. Vérifie que leurs modifications sont bien envoyées.\n\nEn cas de problème, la fonction reactiverCle() dans Apps Script la remet.'))return;try{await api({action:'cleCouper'});toast('Clé partagée coupée ✓');cptDraw()}catch(e){toast(e.message)}}
+/* --- Packlink : une clé par client, gardée dans Apps Script (l'app ne peut pas la relire) --- */
+let PK=null;
+const nb=l=>l.length>=30?'30 ou plus':l.length;
+const pkH=t=>t?new Date(t).toLocaleString('fr-FR',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}):'';
+async function pkDraw(){const box=$('#pkBox');if(!box)return;const add=$('#pkAdd');if(!CFG.url){box.innerHTML='<p class="muted" style="margin:0">Connecte d’abord ta Google Sheet.</p>';return}
+  if(SRV<33&&(SRV||SYNC.state==='ok')){box.innerHTML='<p style="margin:0"><b>Mets d’abord à jour Code.gs</b> : colle le nouveau, lance une fois <code>activerPacklink</code>, puis déploie une Nouvelle version.</p>';return}
+  let j;try{j=await api({action:'packlinkEtat'})}catch(e){if($('#pkBox')===box)box.innerHTML=`<p class="muted">${h(e.message)}</p>`;return}
+  if($('#pkBox')!==box)return;PK=j;if(add)add.innerHTML='<button class="btn primary" data-act="pkCle">+ Ajouter une clé</button>';
+  const pb=DB.commandes.filter(o=>PK_PB.includes(o.pk_statut)&&o.statut!=='annulee').length,li=(t,l)=>l.length?`<details class="small" style="flex-basis:100%"><summary>${t}</summary><p class="muted" style="margin:6px 0 0;overflow-wrap:anywhere">${l.map(h).join(' · ')}${l.length>=30?' …':''}</p></details>`:'';
+  box.innerHTML=(j.clients.length?j.clients.map(c=>{const n=DB.commandes.filter(o=>o.client_id===c.client_id&&o.pk_ref).length;return `<div class="cpt"><div class="id"><b>${h(cname(c.client_id))}</b><small>${num(n)} commande(s) reliée(s)${c.t?' · '+pkH(c.t):''}</small></div>${c.err?pill('Erreur','bad'):c.t?pill(c.reste?'À continuer':'À jour',c.reste?'warn':'ok'):pill('Jamais lancé','warn')}<div class="ac"><button class="btn sm" data-act="pkSync" data-id="${h(c.client_id)}">Actualiser</button><button class="btn sm ghost" data-act="pkCle" data-id="${h(c.client_id)}">Changer la clé</button><button class="btn sm ghost danger" data-act="pkOter" data-id="${h(c.client_id)}">Retirer</button></div>
+    ${c.err?`<p class="small" style="flex-basis:100%;margin:0;color:var(--bad)">${h(c.err)}</p>`:''}${c.page1?`<p class="small muted" style="flex-basis:100%;margin:0">Packlink ne donne que les ${c.page1} derniers envois à chaque lecture.</p>`:''}
+    ${li(`${nb(c.ap)} parti(s) chez Packlink mais encore « À préparer » ici`,c.ap)}${li(`${nb(c.cf)} avec déjà un autre numéro de suivi (pas modifié)`,c.cf)}${li(`${nb(c.nl)} envoi(s) sans commande correspondante`,c.nl)}</div>`}).join(''):'<p style="margin:0">Ajoute la clé API Packlink de chaque client. Le numéro de suivi et le statut reviennent sur ses commandes, ici et dans son espace client.</p>')+
+    (pb?`<button class="btn" style="margin-top:14px" data-act="pkVoir">Voir ${num(pb)} colis à surveiller</button>`:'')+(j.auto?(j.clients.length?'<p class="muted small" style="margin:12px 0 0">Mise à jour automatique toutes les 30 minutes.</p>':''):'<div class="banner warn" style="margin:14px 0 0">La mise à jour automatique est arrêtée. Lance une fois <b>activerPacklink</b> dans Apps Script.</div>')}
+function pkCle(cid){if(SRV&&SRV<33){toast('Mets d’abord à jour Code.gs');return}
+  modal('Clé Packlink',`<div class="grid2">${field('Client',selF('client_id',[['','— Choisis —']].concat(clientOpts()),cid||''),'span2')}${field('Clé API <span class="muted">(Packlink PRO du client → Réglages)</span>',inp('cle','','type="password" required autocomplete="off" autocapitalize="off" spellcheck="false"'),'span2')}</div><p class="muted small">La clé est vérifiée, puis gardée dans Apps Script. Elle n’est ni dans la Google Sheet, ni sur cet appareil, et l’app ne peut pas la relire.</p>`,
+  {foot:'<button type="button" class="btn ghost" data-act="close">Annuler</button><button class="btn primary">Vérifier et enregistrer</button>',async onSubmit(d,f){if(!d.client_id){toast('Choisis le client');return}const b=f.querySelector('.dlg-f .primary');b.disabled=true;try{await api({action:'packlinkCle',client_id:d.client_id,cle:d.cle});closeModal();toast('Clé enregistrée ✓');await pkSync(d.client_id)}catch(e){toast(e.message);b.disabled=false}}})}
+let pkBusy=false;
+async function pkSync(cid){if(pkBusy)return;pkBusy=true;let n=0,force=true;toast('Lecture de Packlink…');try{for(let i=0;i<8;i++){const j=await api({action:'packlinkSync',client_id:cid,force});force=false;n+=j.maj;if(!j.reste)break;toast(`${num(n)} commande(s) mises à jour, je continue…`)}await pull();toast(n?`Packlink : ${num(n)} commande(s) mises à jour ✓`:'Packlink : rien de nouveau')}catch(e){toast(e.message)}finally{pkBusy=false;pkDraw()}}
+async function pkOter(cid){if(!confirm(`Retirer la clé Packlink de ${cname(cid)} ?\n\nLes suivis déjà récupérés restent sur les commandes, mais ne seront plus mis à jour.`))return;try{await api({action:'packlinkCle',client_id:cid,cle:''});toast('Clé retirée');pkDraw()}catch(e){toast(e.message)}}
 /* --- Collaborateur --- */
 function collabForm(f){['montant','paiement','montant_paye','cout_port','echange'].forEach(n=>{const e=f.elements[n];if(!e||!e.closest)return;const x=e.closest('.fld,.chk');if(x)x.style.display='none'});if($('#partBox',f))$('#partBox',f).style.display='none';
   if(f.elements.paiement)['numero','client_id','date','canal'].forEach(n=>{const e=f.elements[n];if(e){e.closest('.fld').classList.add('lock');e.tabIndex=-1}})}
@@ -2484,7 +2509,7 @@ function vPortal(){const c=DB.clients[0],f=F.esp;if(!c)return{title:'Espace clie
   const prods=DB.produits.filter(p=>p.client_id===c.id&&p.actif).map(p=>({p,f:forecast(p)})).sort((a,b)=>LVL[a.f.lvl].o-LVL[b.f.lvl].o||a.p.nom.localeCompare(b.p.nom)),low=prods.filter(x=>['rupture','now','soon'].includes(x.f.lvl));
   const exp=live.filter(o=>['expediee','livree'].includes(o.statut)),n=a=>exp.filter(o=>expDate(o)>=a).length,pret=live.filter(o=>o.statut==='preparee').length,att=live.filter(o=>o.statut==='a_preparer').length,ds=delayStats(c.id,30),r=releveData(c.id,m);
   const sold90=live.filter(o=>o.date>=d90).reduce((s,o)=>s+qtyOf(o),0),ret90=DB.retours.filter(r=>r.date>=d90).reduce((s,r)=>s+r.qte,0);
-  const row=o=>`<tr><td><b>${h(o.numero)}</b>${o.destinataire?`<br><span class="muted small">${h(o.destinataire)}</span>`:''}</td><td class="nowrap">${fd(o.date)}</td><td class="small">${h(lignesTxt(o,4))}</td><td>${pill(ST[o.statut][0],ST[o.statut][1])}${expDate(o)?` <span class="muted small nowrap">le ${fd(expDate(o))}</span>`:''}</td><td class="small">${o.suivi?`${h(o.transporteur||'')} <button class="sv-n" data-act="espCopy" data-v="${h(o.suivi)}" title="Copier">${h(o.suivi)}</button>`:'—'}</td></tr>`;
+  const row=o=>`<tr><td><b>${h(o.numero)}</b>${o.destinataire?`<br><span class="muted small">${h(o.destinataire)}</span>`:''}</td><td class="nowrap">${fd(o.date)}</td><td class="small">${h(lignesTxt(o,4))}</td><td>${o.pk_statut&&o.pk_statut!=='CANCELED'&&['expediee','livree'].includes(o.statut)?`${pkPill(o)}${o.pk_date?` <span class="muted small nowrap">le ${fd(o.pk_date)}</span>`:''}`:`${pill(ST[o.statut][0],ST[o.statut][1])}${expDate(o)?` <span class="muted small nowrap">le ${fd(expDate(o))}</span>`:''}`}</td><td class="small">${o.suivi?`${h(o.transporteur||'')} <button class="sv-n" data-act="espCopy" data-v="${h(o.suivi)}" title="Copier">${h(o.suivi)}</button>`:'—'}</td></tr>`;
   const tab=L=>`<div class="card tbl"><table><thead><tr><th>Commande</th><th>Date</th><th>Articles</th><th>Statut</th><th>Suivi</th></tr></thead><tbody>${L.map(row).join('')}</tbody></table></div>`,tri=(a,b)=>b.date.localeCompare(a.date)||String(b.created||'').localeCompare(String(a.created||''));
   let b='';
   if(f.tab==='vue')b=`<div class="kpis">${kpi('Colis préparés ce mois',num(n(m+'-01')+pret),`${num(n(t))} expédié(s) aujourd’hui · ${num(n(d7))} sur 7 jours`)}${kpi('À préparer',num(att),pret?`${pret} prêt(s) à partir`:'en attente',att?'warn':'ok')}${kpi('Délai d’expédition (30 j)',fmtDelay(ds.avg),ds.n?`${num(ds.j1*100)} % à J+1 max`:'')}${kpi('Stock à surveiller',num(low.length),low.length?'produit(s) à réassortir':'tout va bien',low.length?'warn':'ok')}</div>
@@ -2530,6 +2555,7 @@ async function sha(t){const b=await crypto.subtle.digest('SHA-256',new TextEncod
 function vSettings(){
   const html=`<div class="settings-sec">
   <div class="card"><div class="card-h"><h2>Comptes et accès</h2><div class="sp" id="cptAdd"></div></div><div class="card-b" id="cptBox"><p class="muted">Chargement…</p></div></div>
+  <div class="card"><div class="card-h"><h2>Packlink</h2><div class="sp" id="pkAdd"></div></div><div class="card-b" id="pkBox"><p class="muted">Chargement…</p></div></div>
   ${CFG.session?`<div class="card"><div class="card-h"><h2>Connexion Google Sheets</h2>${pill('Connecté','ok')}</div><div class="card-b"><p>Tu es connecté avec ton compte. L’adresse de ta Google Sheet est enregistrée sur cet appareil.</p><button type="button" class="btn" data-act="syncNow">Synchroniser maintenant</button></div></div>`:`<div class="card"><div class="card-h"><h2>Connexion Google Sheets</h2>${CFG.url?pill('Connecté','ok'):pill('Non connecté','')}</div><div class="card-b">
     <p>Colle l’URL de déploiement de ton script (elle finit par <code>/exec</code>) et la clé d’accès affichée par <code>setup()</code>. Le guide d’installation explique tout en 5 minutes.</p>
     <form id="cfgf" class="grid2">${field('URL du script',inp('url',CFG.url,'placeholder="https://script.google.com/macros/s/…/exec"'),'span2')}${field('Clé d’accès',inp('token',CFG.token,'type="password" placeholder="clé générée par setup()"'),'span2')}
@@ -2574,7 +2600,7 @@ function vSettings(){
     <span class="kbd">N</span> nouvelle commande &nbsp; <span class="kbd">I</span> importer un CSV &nbsp; <span class="kbd">R</span> retour &nbsp; <span class="kbd">E</span> réception de stock &nbsp; <span class="kbd">/</span> recherche &nbsp; <span class="kbd">Échap</span> fermer
   </div></div></div>`;
   return{title:'Réglages',html,after(){
-    cptDraw();
+    cptDraw();pkDraw();
     if($('#cfgf'))$('#cfgf').onsubmit=async e=>{e.preventDefault();const d=Object.fromEntries(new FormData(e.target));const url=d.url.trim(),token=d.token.trim();
       if(!url){toast('Colle l’URL du script');return}
       const old=CFG;CFG={url,token};toast('Test de connexion…');
@@ -2841,7 +2867,7 @@ function orderForm(src,presetClient,prefill){
     <div class="fld">${field('Montant à facturer (€ HT)',inp('montant',o.montant,'type="number" step="0.01" min="0" inputmode="decimal" id="mt"'))}<span class="small muted" id="mthint"></span></div>${field('Paiement',chips('paiement',Object.entries(PAY).map(([k,v])=>[k,v[0]]),o.paiement))}
     <div class="fld span2" id="partBox" style="${o.paiement==='partiel'?'':'display:none'}">${field('Montant déjà payé (€)',inp('montant_paye',o.montant_paye,'type="number" step="0.01" min="0" inputmode="decimal"'))}</div>
     ${field('Statut',chips('statut',Object.entries(ST).map(([k,v])=>[k,v[0]]),o.statut),'span2')}
-    ${field('Transporteur',inp('transporteur',o.transporteur,'list="carriers"'))}${field('N° de suivi',inp('suivi',o.suivi))}${o.etiquette?field('Étiquette associée au scan <span class="muted">(vide = dissocier)</span>',inp('etiquette',o.etiquette),'span2'):''}
+    ${field('Transporteur',inp('transporteur',o.transporteur,'list="carriers"'))}${field('N° de suivi',inp('suivi',o.suivi))}${o.pk_statut?`<p class="span2 small" style="margin:0">Packlink : ${pkPill(o)}${o.pk_date?` <span class="muted">le ${fd(o.pk_date)}</span>`:''}</p>`:''}${o.etiquette?field('Étiquette associée au scan <span class="muted">(vide = dissocier)</span>',inp('etiquette',o.etiquette),'span2'):''}
     ${field('Notes',`<textarea name="notes" rows="2">${h(o.notes)}</textarea>`,'span2')}</div>
     ${livFields(o,isNew)}
     <datalist id="carriers">${CARRIERS.concat(livOn()?['Centr']:[]).map(c=>`<option value="${h(c)}">`).join('')}</datalist>${isNew||!(hasCons(client(o.client_id))||client(o.client_id)?.emballage)?'':`<details style="margin-top:6px" open><summary class="small muted" style="cursor:pointer">📋 Consignes de préparation — ${h(cname(o.client_id))}</summary><div style="margin-top:8px">${stepsHtml(client(o.client_id),o,true)}</div></details>`}${isNew?'':`<div class="ph-block" style="margin-top:10px"><div class="lines-h"><b>📷 Photos du colis</b><span class="sp"><button type="button" class="btn sm" data-act="photoAdd" data-id="${o.id}">+ Photo</button> <button type="button" class="btn sm ghost" data-act="litige" data-id="${o.id}">📎 Dossier litige</button></span></div><div id="phList_${o.id}">${photoThumbs(findO(o.id)||o)}</div></div>`}${isNew?'':logBlock(o.id)}`;
@@ -3320,6 +3346,7 @@ const ACT={
   portalWa:d=>{const c=client(d.id);wa(c.telephone,`Bonjour${c.contact?' '+c.contact:''}, voici votre espace Centr Supply pour suivre vos commandes, votre stock et vos retours en temps réel :\n${portalUrl(c)}`)},
   portalOff:d=>{if(!confirm('Désactiver ce lien ? Le client n’y aura plus accès.'))return;closeModal();const c=client(d.id);save('clients',{...c,portail:''});toast('Lien désactivé')},
   reportImg:d=>reportImage(d.id),
+  pkCle:d=>pkCle(d.id),pkSync:d=>pkSync(d.id),pkOter:d=>pkOter(d.id),pkVoir:()=>{Object.assign(F.orders,{q:'',client:'',statut:'',pay:'',month:'',ups:'',zone:'',pk:'pb'});go('orders')},
   monCompte:()=>{$('#moreSheet').classList.remove('open');monCompte()},logout:()=>logout(),cptNew:()=>cptForm(null,{role:'collab'}),cptEdit:d=>cptForm(CPT.find(c=>c.id===d.id)),cptLien:d=>cptLien(d.id),cptActif:d=>cptActif(d.id,d.v==='1'),cptClient:d=>cptClient(d.id),cleCouper:()=>cleCouper(),cptLogin:()=>authLogin(),lienCo:()=>copy(lienConnexion()),
   espTab:d=>{F.esp.tab=d.v;F.esp.n=40;render();window.scrollTo(0,0)},espMore:()=>{const y=window.scrollY;F.esp.n+=60;render();window.scrollTo(0,y)},espSync:()=>espLoad(true),espCopy:d=>copy(d.v),
   livFix:()=>livFix(),suiviCopy:d=>copy(SHOPIFY.texte(findO(d.id))),suiviExport:()=>suiviExport(),

@@ -62,3 +62,8 @@ Pas de build, pas de dépendances npm. Librairies chargées à la demande depuis
   - Collaborateur (`COLLAB`) : lecture filtrée par `pourCollab()`, écritures par liste blanche `controleCollab()`. **Tout nouveau champ de prix, de paiement ou de contact doit y être exclu, et tout nouveau champ modifiable doit y être ajouté.**
   - Un collaborateur ne connaît pas les prix : `Code.gs` (et la réception) laisse des lignes `parametres` `fa_cmd_`, `fa_ret_`, `fa_liv_`, `fa_rc_` ; `facturerCollab()` les facture à la synchro d'un admin. Rejouable sans doublon (identifiants fixes).
   - Espace client : `espace(cid)` est la seule source, pour les comptes et l'ancien lien `?portail=` ; rien n'est gardé sur l'appareil ; actions permises : `ESP_ACT`.
+- **v33 — Packlink** (lecture seule, une clé API par client) :
+  - Clés dans les propriétés du script (`PKC_<client>`), **jamais renvoyées à l'app, ni dans la Sheet ou le dépôt**. `activerPacklink()` est à lancer une fois dans Apps Script **avant** de déployer (autorisation + synchro toutes les 30 min, `packlinkAuto`).
+  - `pkTravail_` relie un envoi à une commande du même client par son numéro (`shipment_custom_reference`, sinon `order_reference`), jamais si deux commandes ont ce numéro. Colonnes `pk_ref`, `pk_statut`, `pk_date` de `commandes`.
+  - Règles : un autre suivi déjà saisi n'est jamais écrasé ; « À préparer » et « Annulée » ne changent pas de statut ; montants, paiements et stock jamais touchés ; aucune donnée personnelle de Packlink gardée ; `si` (updated) évite d'écraser une modification récente.
+  - Packlink ne documente pas sa pagination : `pkPage_` détecte le paramètre et le garde dans `PK_PAGE` (`non` = seuls les 10 derniers envois sont lisibles).

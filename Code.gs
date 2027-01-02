@@ -15,7 +15,7 @@
 const SCHEMA = {
   clients:    ['id','nom','type','contact','telephone','email','prix_prep','prix_upsell','prix_retour','prix_palette','prix_bac','grille','emballage','consignes','portail','notes','actif','created','updated'],
   produits:   ['id','client_id','sku','nom','emplacement','prix','cout','seuil','delai','couverture','fefo','actif','created','updated','poids_g'],
-  commandes:  ['id','numero','date','client_id','destinataire','lignes','ups','emb','statut','date_exp','transporteur','suivi','etiquette','montant','paiement','montant_paye','date_paiement','photos','notes','created','updated','liv_adresse','liv_adresse2','liv_cp','liv_ville','liv_pays','liv_tel','canal','liv_mode','transp_impose','poids_g','cout_port'],
+  commandes:  ['id','numero','date','client_id','destinataire','lignes','ups','emb','statut','date_exp','transporteur','suivi','etiquette','montant','paiement','montant_paye','date_paiement','photos','notes','created','updated','liv_adresse','liv_adresse2','liv_cp','liv_ville','liv_pays','liv_tel','canal','liv_mode','transp_impose','poids_g','cout_port','pk_ref','pk_statut','pk_date'],
   retours:    ['id','dossier','date','client_id','commande_id','produit_id','qte','motif','etat','decision','notes','created','updated'],
   mouvements: ['id','date','produit_id','type','qte','lot','dlc','note','created','updated'],
   frais:      ['id','date','client_id','libelle','qte','pu','montant','paiement','montant_paye','date_paiement','auto','notes','created','updated'],
@@ -27,7 +27,7 @@ const SCHEMA = {
   journal:    ['id','date','user','sheet','ref','action','created','updated']
 };
 // Champs date au format AAAA-MM-JJ
-const VERSION = 32; // lue par l'app : elle prévient si ce script n'est pas à jour
+const VERSION = 33; // lue par l'app : elle prévient si ce script n'est pas à jour
 const JOURNAL_MAX = 1500; // nb max de lignes d'historique renvoyées à l'app
 // Colonnes laissées telles quelles (dates -> vraies dates dans la Sheet)
 const RAW_FIELDS = ['date', 'date_paiement', 'date_exp', 'dlc'];
@@ -123,6 +123,9 @@ function doPost(e) {
       case 'compteLien': return out(compteLien(body.id));
       case 'compteActif': return out(compteActif(moi, body));
       case 'cleCouper': return out(cleCouper(moi));
+      case 'packlinkEtat': return out(packlinkEtat());
+      case 'packlinkCle': return out(packlinkCle(body));
+      case 'packlinkSync': return out(packlinkSync(String(body.client_id || ''), { force: !!body.force, ms: 45000 }));
       default:     return out({ ok: false, error: 'Action inconnue' });
     }
   } catch (err) {
@@ -139,7 +142,7 @@ function doPost(e) {
  * ============================================================ */
 const COMMUN = ['ping', 'deconnexion', 'motdepasse'];
 const DROITS = {
-  admin: COMMUN.concat(['all', 'since', 'bulk', 'ctr', 'photo', 'comptes', 'compteSauver', 'compteLien', 'compteActif', 'cleCouper']),
+  admin: COMMUN.concat(['all', 'since', 'bulk', 'ctr', 'photo', 'comptes', 'compteSauver', 'compteLien', 'compteActif', 'cleCouper', 'packlinkEtat', 'packlinkCle', 'packlinkSync']),
   collab: COMMUN.concat(['all', 'since', 'bulk', 'photo']),
   client: COMMUN.concat(['espace'])
 };
@@ -347,6 +350,192 @@ function controleCollab(op, existe, moi) {
   return interdit ? false : { action: 'upsert', sheet: s, p: 1, row: garder_(row, ['id', 'updated'].concat(ok)) };
 }
 
+/* ============================================================
+ * PACKLINK (v33) — lecture seule : on ne crée, ne paie et n'annule jamais rien chez Packlink.
+ * PKC_<client> = la clé API du client (jamais renvoyée à l'app, jamais dans la Sheet), PKE_<client> = résultat de la dernière synchro,
+ * PKN_<client> = envois déjà regardés et sans commande. Aucun nom, adresse ni téléphone lu chez Packlink n'est gardé.
+ * ============================================================ */
+/** À lancer UNE FOIS ici (autorise l'accès à Packlink et programme une synchro toutes les 30 minutes), AVANT de déployer la nouvelle version. */
+function activerPacklink() {
+  ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === 'packlinkAuto') ScriptApp.deleteTrigger(t); });
+  ScriptApp.newTrigger('packlinkAuto').timeBased().everyMinutes(30).create();
+  UrlFetchApp.fetch('https://api.packlink.com/v1/shipments', { muteHttpExceptions: true });
+  P_().setProperty('PK_AUTO', '1');
+  Logger.log('✅ Packlink activé. Tu peux maintenant déployer la nouvelle version, puis mettre les clés dans l\'app.');
+}
+/** Lancée toute seule toutes les 30 minutes. */
+function packlinkAuto() {
+  const fin = Date.now() + 240000, all = P_().getProperties();
+  Object.keys(all).filter(function (k) { return k.indexOf('PKC_') === 0; }).map(function (k) { const c = k.slice(4); return { c: c, t: json_(all['PKE_' + c], {}).t || '' }; })
+    .sort(function (a, b) { return a.t < b.t ? -1 : 1; }).forEach(function (x) {
+      const ms = fin - Date.now(); if (ms < 20000) return;
+      try { packlinkSync(x.c, { ms: Math.min(ms, 90000) }); } catch (e) { console.log('Packlink : ' + e.message); }
+    });
+}
+const PK_URL = 'https://api.packlink.com/v1/', PK_PAGES = 30, PK_LOT = 10;
+const PK_FINI = ['DELIVERED', 'RETURNED_TO_SENDER', 'CANCELED'];
+const PK_PARTI = ['IN_TRANSIT', 'OUT_FOR_DELIVERY', 'READY_FOR_COLLECTION', 'DELIVERED', 'RETURNED_TO_SENDER', 'INCIDENT'];
+const PK_UTILE = PK_PARTI.concat(['READY_TO_PRINT', 'CARRIER_OK', 'COMPLETED', 'COLLECTION_INCIDENT']); // avant ça, l'étiquette n'existe pas encore
+const pkEtat_ = function (x) { const e = String(x || '').trim().toUpperCase(); return e === 'CANCELLED' ? 'CANCELED' : /^[A-Z_]{2,40}$/.test(e) ? e : ''; };
+const pkNum_ = function (x) { return String(x == null ? '' : x).toLowerCase().replace(/[#\s]/g, ''); };
+const pkSuivi_ = function (x) { return String(x == null ? '' : x).toUpperCase().replace(/[^A-Z0-9]/g, ''); };
+const pkTransp_ = function (x) { const t = String(x || '').trim().slice(0, 40); return /colissimo|la poste/i.test(t) ? 'Colissimo' : /\bgls\b/i.test(t) ? 'GLS' : /mondial|inpost/i.test(t) ? 'Mondial Relay' : /chronopost/i.test(t) ? 'Chronopost' : t; };
+const pkTemps_ = function (x) { if (typeof x === 'number') return x < 1e11 ? x * 1000 : x; const m = /^(\d{2})\/(\d{2})\/(\d{4})(.*)$/.exec(String(x || '')); return Date.parse(m ? m[3] + '-' + m[2] + '-' + m[1] + m[4].replace(' ', 'T') : x) || 0; };
+/** Plusieurs lectures en parallèle. Renvoie une réponse par chemin, ou null si cet envoi est introuvable. */
+function pkLire_(cle, chemins) {
+  if (!chemins.length) return [];
+  let r;
+  try { r = UrlFetchApp.fetchAll(chemins.map(function (c) { return { url: PK_URL + c, method: 'get', headers: { Authorization: cle }, muteHttpExceptions: true }; })); }
+  catch (e) { throw new Error(/autoris|permission|authoriz/i.test(String(e && e.message)) ? 'Lance d\'abord activerPacklink() dans Apps Script, puis redéploie.' : 'Packlink ne répond pas. Nouvel essai à la prochaine synchro.'); }
+  return r.map(function (x) {
+    const c = x.getResponseCode();
+    if (c === 401 || c === 403) throw new Error('Clé refusée par Packlink. Vérifie-la dans le compte de ce client.');
+    if (c === 429) throw new Error('Packlink demande de patienter. Nouvel essai à la prochaine synchro.');
+    if (c >= 500) throw new Error('Packlink est en panne (' + c + '). Nouvel essai à la prochaine synchro.');
+    return c === 200 ? json_(x.getContentText(), null) : null;
+  });
+}
+const pkListe_ = function (j) { return j && Array.isArray(j.shipments) ? j.shipments.filter(function (e) { return e && e.reference; }) : []; };
+/** Packlink ne documente pas comment demander la page suivante : on essaie, et on ne garde un paramètre que s'il donne vraiment d'autres envois. */
+function pkPage_(cle, p1, force) {
+  const connu = P_().getProperty('PK_PAGE'); if (connu && (connu !== 'non' || !force)) return connu;
+  const l = pkListe_(p1), n = Number((p1.pagination || {}).current_page) + 1, essais = ['page', 'current_page', 'page_number', 'pageNumber', 'offset'];
+  const vus = {}; l.forEach(function (e) { vus[e.reference] = 1; });
+  const rep = pkLire_(cle, essais.map(function (k) { return 'shipments?' + k + '=' + (k === 'offset' ? l.length : n); }));
+  const i = essais.map(function (_, k) { const x = pkListe_(rep[k]); return x.length > 0 && x.every(function (e) { return !vus[e.reference]; }); }).indexOf(true);
+  const k = i < 0 ? 'non' : essais[i]; P_().setProperty('PK_PAGE', k); return k;
+}
+function packlinkEtat() {
+  const all = P_().getProperties();
+  return { ok: true, auto: all.PK_AUTO === '1', clients: Object.keys(all).filter(function (k) { return k.indexOf('PKC_') === 0; }).map(function (k) {
+    const e = json_(all['PKE_' + k.slice(4)], {}); return { client_id: k.slice(4), t: e.t || '', err: e.err || '', nl: e.nl || [], cf: e.cf || [], ap: e.ap || [], reste: !!e.reste, page1: e.page1 || 0 };
+  }) };
+}
+function packlinkCle(b) {
+  const cid = String(b.client_id || ''), cle = String(b.cle || '').trim(), P = P_();
+  if (!cle) { ['PKC_', 'PKE_', 'PKN_'].forEach(function (k) { P.deleteProperty(k + cid); }); return { ok: true }; }
+  if (!ligneClient_(cid)) throw new Error('Client introuvable');
+  if (!/^[\x21-\x7e]{16,300}$/.test(cle)) throw new Error('Cette clé n\'a pas le bon format. Copie-la en entier.');
+  const all = P.getProperties();
+  if (Object.keys(all).some(function (k) { return k.indexOf('PKC_') === 0 && k !== 'PKC_' + cid && all[k] === cle; })) throw new Error('Cette clé est déjà utilisée par un autre client.');
+  if (!pkLire_(cle, ['shipments'])[0]) throw new Error('Packlink n\'a pas renvoyé la liste des envois avec cette clé.');
+  if (all['PKC_' + cid] !== cle) ['PKE_', 'PKN_'].forEach(function (k) { P.deleteProperty(k + cid); });
+  P.setProperty('PKC_' + cid, cle);
+  return { ok: true };
+}
+/** Ramène suivi et statut sur les commandes d'UN client. Ne touche ni aux montants, ni au stock, ni à une commande « à préparer » ou annulée. */
+function packlinkSync(cid, opt) {
+  const P = P_(), cle = P.getProperty('PKC_' + cid); if (!cle) throw new Error('Pas de clé Packlink pour ce client');
+  const cache = CacheService.getScriptCache(), run = 'PKR_' + cid;
+  if (cache.get(run)) throw new Error('Une synchro Packlink est déjà en cours pour ce client. Réessaie dans une minute.');
+  cache.put(run, '1', 300);
+  const etat = json_(P.getProperty('PKE_' + cid), {});
+  try {
+    const r = pkTravail_(cid, cle, etat, opt || {});
+    etat.err = ''; etat.t = new Date().toISOString();
+    return { ok: true, maj: r.maj, reste: r.reste };
+  } catch (e) { etat.err = String(e && e.message || e).slice(0, 200); throw e; }
+  finally {
+    if (P.getProperty('PKC_' + cid) === cle) P.setProperty('PKE_' + cid, JSON.stringify(etat));
+    cache.remove(run);
+  }
+}
+function pkTravail_(cid, cle, etat, opt) {
+  const fin = Date.now() + (opt.ms || 45000), P = P_(), ss = SpreadsheetApp.getActiveSpreadsheet(), tz = ss.getSpreadsheetTimeZone();
+  const jour = function (t) { return Utilities.formatDate(new Date(t), tz, 'yyyy-MM-dd'); };
+  if (opt.force) { etat.ig = []; P.deleteProperty('PKN_' + cid); }
+  const ig = {}, nx = {}; (etat.ig || []).forEach(function (x) { ig[x] = 1; }); String(P.getProperty('PKN_' + cid) || '').split('|').forEach(function (x) { if (x) nx[x] = 1; });
+
+  // 1. Les envois : on remonte jusqu'au dernier déjà vu ; une fois par jour, on relit tout
+  const complet = opt.force || etat.reste || !etat.vu || Date.now() - (etat.full || 0) > 864e5;
+  const p1 = pkLire_(cle, ['shipments'])[0]; if (!p1 || !Array.isArray(p1.shipments)) throw new Error('Réponse de Packlink inattendue.');
+  const envois = [], vus = {}, ajoute = function (l) { l.forEach(function (e) { if (!vus[e.reference]) { vus[e.reference] = 1; envois.push(e); } }); };
+  ajoute(pkListe_(p1));
+  const pg = p1.pagination || {}, total = Math.min(Number(pg.total_pages) || 1, PK_PAGES), parPage = envois.length; etat.page1 = 0;
+  if (total > 1 && parPage) {
+    const par = pkPage_(cle, p1, opt.force), dep = Number(pg.current_page) || 0;
+    if (par === 'non') etat.page1 = parPage; // seuls les derniers envois sont lisibles : l'app le dit
+    else for (let k = 1; k < total && Date.now() < fin; k += 5) {
+      if (!complet && k > 1 && vus[etat.vu]) break;
+      const ch = []; for (let j = k; j < Math.min(total, k + 5); j++) ch.push('shipments?' + par + '=' + (par === 'offset' ? j * parPage : dep + j));
+      pkLire_(cle, ch).forEach(function (j) { ajoute(pkListe_(j)); });
+    }
+  }
+  envois.forEach(function (e, i) { e._t = pkTemps_(e.orderDate); e._i = i; });
+  envois.sort(function (a, b) { return b._t - a._t || a._i - b._i; });
+
+  // 2. Les commandes du client, par numéro
+  const cmd = readSheet(ss, tz, 'commandes', null).rows.filter(function (o) { return String(o.client_id) === cid && o.statut !== 'annulee'; });
+  const parNum = {}, parRef = {};
+  cmd.forEach(function (o) { const n = pkNum_(o.numero); if (n) (parNum[n] = parNum[n] || []).push(o); if (o.pk_ref) parRef[String(o.pk_ref)] = o; });
+  const trouve = function (x) { // « #1234 », « 1234 » ou « Commande #1234 » ; jamais si deux commandes ont ce numéro
+    const t = String(x == null ? '' : x), m = /#\s*([\w-]+)/.exec(t), l = parNum[pkNum_(t)] || (m && parNum[pkNum_(m[1])]) || []; return l.length === 1 ? l[0] : null;
+  };
+
+  // 3. Ce qui a changé
+  const pris = {}, afaire = [], sans = {}, vide = {};
+  envois.forEach(function (e) {
+    const ref = String(e.reference), st = e.canceled ? 'CANCELED' : pkEtat_(e.status), deja = parRef[ref];
+    if (deja) { if (st !== 'CANCELED') pris[deja.id] = 1; if (st && st !== String(deja.pk_statut)) afaire.push({ ref: ref, st: st, o: deja }); return; }
+    if (PK_UTILE.indexOf(st) < 0 || ig[ref]) return;
+    const o = trouve(e.shipment_custom_reference);
+    if (o) { if (!pris[o.id]) { pris[o.id] = 1; afaire.push({ ref: ref, st: st, o: o, neuf: 1 }); } return; }
+    sans[ref] = String(e.shipment_custom_reference || ref).slice(0, 40);
+    if (!nx[ref]) afaire.push({ ref: ref, st: st, neuf: 1 });
+  });
+  // colis encore en route mais trop anciens pour être dans les pages lues
+  const limite = jour(Date.now() - 60 * 864e5);
+  cmd.forEach(function (o) { if (o.pk_ref && !vus[o.pk_ref] && PK_FINI.indexOf(String(o.pk_statut)) < 0 && String(o.date) >= limite) afaire.push({ ref: String(o.pk_ref), st: '', o: o }); });
+
+  // 4. Le détail (numéro de suivi, dates), par petits lots
+  const ops = [], log = [], faits = {}, conflits = (opt.force || !etat.cf ? [] : etat.cf).slice(); let i = 0;
+  for (; i < afaire.length && Date.now() < fin; i += PK_LOT) {
+    const lot = afaire.slice(i, i + PK_LOT), ch = [];
+    lot.forEach(function (x) { const u = 'shipments/' + encodeURIComponent(x.ref); ch.push(u, u + '/track'); });
+    const rep = pkLire_(cle, ch);
+    lot.forEach(function (x, k) {
+      const d = rep[2 * k], ev = (Array.isArray(rep[2 * k + 1]) ? rep[2 * k + 1] : (rep[2 * k + 1] || {}).history || []).map(function (v) { return { t: pkTemps_(v.timestamp), c: pkEtat_(v.status_code) }; }).filter(function (v) { return v.t; }).sort(function (a, b) { return a.t - b.t; });
+      if (!d) { if (x.neuf && !x.o) nx[x.ref] = 1; return; }
+      const retour = /return/i.test(String(d.type || ''));
+      let o = x.o; if (!o) { o = trouve(d.shipment_custom_reference) || trouve(d.order_reference); if (!o || retour) { nx[x.ref] = 1; if (retour) delete sans[x.ref]; return; } if (pris[o.id]) { delete sans[x.ref]; ig[x.ref] = 1; return; } }
+      if (x.neuf && retour) { ig[x.ref] = 1; return; } // étiquette de retour : ce n'est pas l'envoi de la commande
+      delete sans[x.ref];
+      if (faits[o.id]) return; faits[o.id] = 1; pris[o.id] = 1;
+      const st = x.st || pkEtat_(d.state), num = String((Array.isArray(d.trackings) && d.trackings[0]) || d.carrier_shipment_tracking_number || '').trim().slice(0, 60);
+      const row = { id: o.id }, a = pkSuivi_(o.suivi), b = pkSuivi_(num);
+      if (x.neuf) {
+        const pareil = a && b && (a === b || (Math.min(a.length, b.length) >= 8 && (a.indexOf(b) >= 0 || b.indexOf(a) >= 0)));
+        if (a && !pareil && !o.pk_ref) { ig[x.ref] = 1; if (b && conflits.indexOf(String(o.numero)) < 0) conflits.push(String(o.numero)); return; } // déjà un autre suivi : on n'écrase jamais
+        row.pk_ref = x.ref;
+        if (b && !pareil) { row.suivi = num; row.transporteur = pkTransp_(d.carrier) || o.transporteur || ''; }
+      } else if (!a && b) { row.suivi = num; row.transporteur = pkTransp_(d.carrier) || o.transporteur || ''; }
+      if (st && st !== String(o.pk_statut)) row.pk_statut = st;
+      if (Object.keys(row).length === 1) return;
+      row.pk_date = jour(ev.length ? ev[ev.length - 1].t : pkTemps_(d.updated_at) || Date.now());
+      const parti = PK_PARTI.indexOf(st) >= 0, neuf = st === 'DELIVERED' ? 'livree' : parti ? 'expediee' : '';
+      if ((o.statut === 'preparee' && neuf) || (o.statut === 'expediee' && neuf === 'livree')) {
+        row.statut = neuf;
+        if (!o.date_exp) { const p = ev.filter(function (v) { return PK_PARTI.indexOf(v.c) >= 0; })[0] || ev[0]; row.date_exp = p ? jour(p.t) : row.pk_date; }
+        log.push({ o: o, a: (o.statut === 'preparee' ? 'Préparée' : 'Expédiée') + ' → ' + (neuf === 'livree' ? 'Livrée' : 'Expédiée') });
+      }
+      ops.push({ action: 'upsert', sheet: 'commandes', row: row, p: 1, si: String(o.updated || '') || undefined });
+      Object.keys(row).forEach(function (k) { o[k] = row[k]; });
+    });
+  }
+  const reste = i < afaire.length, now = new Date().toISOString();
+  if (ops.length) bulk(ops.concat(log.map(function (x) { return { action: 'upsert', sheet: 'journal', row: { id: 'log_pk' + jeton_().slice(0, 14), date: now, user: 'Packlink', sheet: 'commandes', ref: String(x.o.numero), action: x.a, created: now } }; })));
+
+  // 5. Ce que l'admin doit savoir
+  const dispo = {}; cmd.forEach(function (o) { if (!o.pk_ref && String(o.suivi || '').trim()) dispo[String(o.numero)] = 1; });
+  etat.cf = conflits.filter(function (n) { return dispo[n]; }).slice(0, 30);
+  etat.ap = cmd.filter(function (o) { return o.statut === 'a_preparer' && PK_PARTI.indexOf(String(o.pk_statut)) >= 0; }).map(function (o) { return String(o.numero); }).slice(0, 30);
+  if (complet) etat.nl = Object.keys(sans).map(function (k) { return sans[k]; }).slice(0, 30); else etat.nl = Object.keys(sans).map(function (k) { return sans[k]; }).concat(etat.nl || []).filter(function (x, k, l) { return l.indexOf(x) === k && !trouve(x); }).slice(0, 30);
+  etat.ig = Object.keys(ig).slice(-80); etat.reste = reste;
+  P.setProperty('PKN_' + cid, Object.keys(nx).slice(-350).join('|').slice(0, 8500));
+  if (!reste) { if (envois.length) etat.vu = String(envois[0].reference); if (complet) etat.full = Date.now(); }
+  return { maj: ops.length, reste: reste };
+}
+
 /** Photo d'un colis -> Google Drive : Centr Supply — Photos colis / <client> / <AAAA-MM> / <n°>_<date>.jpg */
 function savePhoto(b) {
   if (!b.data) throw new Error('Photo vide');
@@ -463,7 +652,7 @@ function espace(cid) {
   return {
     clients: [Object.assign(garder_(c, ['id', 'nom', 'type', 'prix_prep', 'prix_upsell', 'prix_retour', 'prix_palette', 'prix_bac', 'grille', 'emballage', 'consignes']), { actif: true })],
     produits: produits,
-    commandes: commandes.map(pick(['id', 'numero', 'date', 'client_id', 'destinataire', 'lignes', 'ups', 'emb', 'statut', 'date_exp', 'transporteur', 'suivi', 'montant', 'paiement', 'montant_paye', 'date_paiement', 'created', 'updated'])),
+    commandes: commandes.map(pick(['id', 'numero', 'date', 'client_id', 'destinataire', 'lignes', 'ups', 'emb', 'statut', 'date_exp', 'transporteur', 'suivi', 'montant', 'paiement', 'montant_paye', 'date_paiement', 'created', 'updated', 'pk_statut', 'pk_date'])),
     retours: all.retours.filter(mine).map(pick(['id', 'dossier', 'date', 'client_id', 'commande_id', 'produit_id', 'qte', 'motif', 'etat', 'decision', 'created'])),
     mouvements: all.mouvements.filter(function (m) { return ids[String(m.produit_id)]; }).map(pick(['id', 'date', 'produit_id', 'type', 'qte', 'lot', 'dlc', 'created'])),
     frais: all.frais.filter(mine).map(function (o) { return sans_(o, ['notes']); }),
@@ -598,6 +787,7 @@ function bulk(ops, moi) {
         if (op.sheet === 'journal') { c.added.push(c.hdr.map(function (h) { return cell(h, row[h]); })); return; }
         const i = c.idx[id];
         if (i !== undefined && c.data[i]) {
+          if (op.si && String(c.data[i][c.hdr.indexOf('updated')]).replace(/^'/, '') !== String(op.si)) return; // modifiée entre-temps : Packlink repassera
           if (op.sheet === 'frais' && !op.p && id.indexOf('fl_') === 0) return; // livraison déjà facturée : un renvoi ne change rien
           if (op.sheet === 'livraisons' && 'historique' in row) fusionHist(c.data[i][c.hdr.indexOf('historique')], row);
           c.hdr.forEach(function (h, k) { if (h && (h in row)) c.data[i][k] = cell(h, row[h]); });
